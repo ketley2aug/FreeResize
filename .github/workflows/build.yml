@@ -59,10 +59,51 @@ jobs:
           cp .work/build/FreeSize.apk ci-output/FreeSize-CI-TEST-ONLY.apk
           cp .work/build-inputs.txt ci-output/
           sha256sum ci-output/*.apk > ci-output/SHA256SUMS.txt
-      - name: Sign with original key
-        if: github.event_name == 'workflow_dispatch' && inputs.original_signing && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/milestone-e')
+      - name: Include distribution notices
+        run: cp LICENSE THIRD_PARTY_NOTICES.md ci-output/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FreeSize-CI-TEST-ONLY
+          path: ci-output/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stage unsigned release input
+        if: github.event_name == 'workflow_dispatch' && inputs.original_signing
+        run: |
+          mkdir release-input
+          cp .work/build/aligned.apk release-input/FreeSize-unsigned.apk
+          cp LICENSE THIRD_PARTY_NOTICES.md .work/build-inputs.txt release-input/
+          (cd release-input && sha256sum FreeSize-unsigned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && inputs.original_signing
+        with:
+          name: FreeSize-unsigned-release-input
+          path: release-input/
+          if-no-files-found: error
+          retention-days: 1
+  official-signing:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.original_signing && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/milestone-e')
+    environment: official-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FreeSize-unsigned-release-input
+          path: release-input
+      - name: Install signing tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apksigner
+      - name: Verify input
+        run: |
+          cd release-input
+          sha256sum -c SHA256SUMS.txt
+          test "$(head -n 1 build-inputs.txt)" = "$GITHUB_SHA"
+      - name: Sign with environment-only original key
         env:
-          ORIGINAL_KEY: ${{ secrets.FREESIZE_KEYSTORE_B64 }}
+          ORIGINAL_KEY: ${{ secrets.FREESIZE_OFFICIAL_KEYSTORE_B64 }}
         run: |
           set -euo pipefail
           umask 077
@@ -70,14 +111,15 @@ jobs:
           trap 'rm -f "$KS"' EXIT
           test -n "$ORIGINAL_KEY"
           printf '%s' "$ORIGINAL_KEY" | base64 --decode > "$KS"
-          apksigner sign --ks "$KS" --ks-key-alias debug --ks-pass pass:android --key-pass pass:android --out ci-output/FreeSize-original-signed.apk .work/build/aligned.apk
-          apksigner verify --verbose --print-certs ci-output/FreeSize-original-signed.apk | tee ci-output/signature.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6' ci-output/signature.txt
-          rm ci-output/FreeSize-CI-TEST-ONLY.apk
-          sha256sum ci-output/*.apk > ci-output/SHA256SUMS.txt
+          mkdir official-output
+          apksigner sign --ks "$KS" --ks-key-alias debug --ks-pass pass:android --key-pass pass:android --out official-output/FreeSize-original-signed.apk release-input/FreeSize-unsigned.apk
+          apksigner verify --verbose --print-certs official-output/FreeSize-original-signed.apk | tee official-output/signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6' official-output/signature.txt
+          cp release-input/LICENSE release-input/THIRD_PARTY_NOTICES.md release-input/build-inputs.txt official-output/
+          (cd official-output && sha256sum FreeSize-original-signed.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.original_signing && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/milestone-e') && 'FreeSize-original-signed' || 'FreeSize-CI-TEST-ONLY' }}
-          path: ci-output/
+          name: FreeSize-original-signed
+          path: official-output/
           if-no-files-found: error
           retention-days: 7
