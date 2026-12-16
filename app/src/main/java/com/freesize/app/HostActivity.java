@@ -11,6 +11,8 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -54,6 +56,8 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             service = IResizeService.Stub.asInterface(binder);
+            Diag.add("HOST service connected");
+            pushDiag();
             syncDisplay();
         }
 
@@ -83,6 +87,15 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         surfaceView.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
+                forward(event);
+                return true;
+            }
+        });
+        // Hover, scroll and mouse button press/release arrive as generic motion events.
+        surfaceView.setOnGenericMotionListener(new View.OnGenericMotionListener() {
+            @Override
+            public boolean onGenericMotion(View v, MotionEvent event) {
+                if ((event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0) return false;
                 forward(event);
                 return true;
             }
@@ -132,7 +145,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
                 new ComponentName(getPackageName(), ResizeService.class.getName()))
                 .daemon(false)
                 .processNameSuffix("resize")
-                .version(1);
+                .version(2);
         try {
             Shizuku.bindUserService(serviceArgs, connection);
         } catch (RuntimeException e) {
@@ -154,6 +167,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        Diag.add("HOST window focus=" + hasFocus);
         if (hasFocus) hideSystemBars();
     }
 
@@ -260,15 +274,77 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
             event.getPointerCoords(i, coords[i]);
         }
         // Rebuilt from scratch so no screen offset from our window leaks through.
+        // Device id, source, buttons, precision and edge flags are kept from the real event.
         MotionEvent copy = MotionEvent.obtain(event.getDownTime(), event.getEventTime(),
                 event.getAction(), count, props, coords, event.getMetaState(),
-                event.getButtonState(), 1f, 1f, 0, 0, event.getSource(), 0);
+                event.getButtonState(), event.getXPrecision(), event.getYPrecision(),
+                event.getDeviceId(), event.getEdgeFlags(), event.getSource(), 0);
+        Diag.motion("in ", event, "");
+        Diag.motion("out", copy, "");
         try {
-            service.injectMotion(copy);
+            service.injectMotion(copy, event.getActionButton());
         } catch (RemoteException e) {
             Log.e(TAG, "touch not sent", e);
+            Diag.err("injectMotion", e);
         }
         copy.recycle();
+    }
+
+    /** D-pad and keyboard keys go to the hosted app; Back/Home/volume stay with the system. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (service != null && displayCreated && !menu.isShowing() && forwardable(event)) {
+            Diag.key("in ", event, "");
+            try {
+                service.injectKey(new KeyEvent(event));
+                return true;
+            } catch (RemoteException e) {
+                Diag.err("injectKey", e);
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private static boolean forwardable(KeyEvent e) {
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_HOME:
+            case KeyEvent.KEYCODE_APP_SWITCH:
+            case KeyEvent.KEYCODE_POWER:
+            case KeyEvent.KEYCODE_SLEEP:
+            case KeyEvent.KEYCODE_WAKEUP:
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
+                return false;
+            default:
+                return (e.getFlags() & KeyEvent.FLAG_CANCELED) == 0;
+        }
+    }
+
+    boolean logging() { return Diag.enabled; }
+
+    void toggleLog() {
+        Diag.enabled = !Diag.enabled;
+        if (!Diag.enabled) pullServiceLog();
+        pushDiag();
+        Diag.add("HOST logging on");
+    }
+
+    private void pushDiag() {
+        try {
+            if (service != null) service.setDiag(Diag.enabled);
+        } catch (RemoteException e) {
+            Log.w(TAG, "setDiag failed", e);
+        }
+    }
+
+    private void pullServiceLog() {
+        try {
+            if (service != null) Diag.addRaw(service.drainDiag());
+        } catch (RemoteException e) {
+            Log.w(TAG, "drainDiag failed", e);
+        }
     }
 
     void sendBack() {
@@ -334,6 +410,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     protected void onDestroy() {
+        pullServiceLog();
         service = null;
         worker.shutdown();
         try {

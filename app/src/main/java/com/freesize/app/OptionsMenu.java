@@ -33,6 +33,7 @@ final class OptionsMenu {
     private final TextView sizeLabel;
     private final SeekBar slider;
     private final Switch scaleSwitch;
+    private final Button logButton;
     private final List<Button> ratioButtons = new ArrayList<>();
 
     OptionsMenu(final HostActivity host) {
@@ -119,6 +120,9 @@ final class OptionsMenu {
         action(actions, "Restart app", new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); host.restartApp(); }
         });
+        logButton = action(actions, "Log", new View.OnClickListener() {
+            @Override public void onClick(View v) { host.toggleLog(); refresh(); }
+        });
         action(actions, "Exit", new View.OnClickListener() {
             @Override public void onClick(View v) { host.finish(); }
         });
@@ -152,6 +156,7 @@ final class OptionsMenu {
         slider.setProgress(host.percent() - Sizing.MIN_PERCENT);
         scaleSwitch.setChecked(host.scaleContent());
         showLabel(host.percent());
+        logButton.setText(host.logging() ? "Log: on" : "Log: off");
         for (int i = 0; i < RATIOS.length; i++) {
             boolean selected = RATIOS[i][0] == host.ratioW() && RATIOS[i][1] == host.ratioH();
             Button button = ratioButtons.get(i);
@@ -177,8 +182,10 @@ final class OptionsMenu {
         return button;
     }
 
-    private void action(LinearLayout row, String text, View.OnClickListener listener) {
-        row.addView(button(text, listener), new LinearLayout.LayoutParams(0, -2, 1f));
+    private Button action(LinearLayout row, String text, View.OnClickListener listener) {
+        Button b = button(text, listener);
+        row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        return b;
     }
 
     private int dp(int value) {

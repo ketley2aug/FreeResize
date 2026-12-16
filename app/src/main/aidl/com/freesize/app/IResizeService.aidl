@@ -1,5 +1,6 @@
 package com.freesize.app;
 
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 
@@ -11,8 +12,12 @@ interface IResizeService {
     void releaseDisplay() = 4;
     // Returns null on success, otherwise the error text.
     String launch(String component, boolean forceStop) = 5;
-    oneway void injectMotion(in MotionEvent event) = 6;
+    oneway void injectMotion(in MotionEvent event, int actionButton) = 6;
     oneway void pressBack() = 7;
+
+    oneway void injectKey(in KeyEvent event) = 8;
+    void setDiag(boolean on) = 9;
+    String drainDiag() = 10;
 
     void destroy() = 16777114; // reserved by Shizuku
 }

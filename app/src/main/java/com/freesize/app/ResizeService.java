@@ -122,9 +122,41 @@ public class ResizeService extends IResizeService.Stub {
     }
 
     @Override
-    public void injectMotion(MotionEvent event) {
-        if (displayId >= 0) inject(event);
+    public void injectMotion(MotionEvent event, int actionButton) {
+        if (displayId >= 0) {
+            try {
+                // Hidden setter; keeps ACTION_BUTTON_PRESS/RELEASE information.
+                MotionEvent.class.getMethod("setActionButton", int.class).invoke(event, actionButton);
+            } catch (Exception e) {
+                Diag.err("setActionButton", e);
+            }
+            boolean ok = inject(event);
+            Diag.motion("svc", event, "inject=" + (ok ? "ok" : "FAILED"));
+        } else {
+            Diag.motion("svc", event, "dropped(no display)");
+        }
         event.recycle();
+    }
+
+    @Override
+    public void injectKey(KeyEvent event) {
+        if (displayId >= 0) {
+            boolean ok = inject(event);
+            Diag.key("svc", event, "inject=" + (ok ? "ok" : "FAILED"));
+        } else {
+            Diag.key("svc", event, "dropped(no display)");
+        }
+    }
+
+    @Override
+    public void setDiag(boolean on) {
+        Diag.enabled = on;
+        if (on) Diag.add("SVC  logging on, display=" + displayId);
+    }
+
+    @Override
+    public String drainDiag() {
+        return Diag.drain();
     }
 
     @Override
@@ -140,7 +172,7 @@ public class ResizeService extends IResizeService.Stub {
     }
 
     /** InputManager injection is hidden API; reflection is unrestricted in this process. */
-    private void inject(InputEvent event) {
+    private boolean inject(InputEvent event) {
         try {
             if (injectMethod == null) {
                 Class<?> type;
@@ -154,9 +186,12 @@ public class ResizeService extends IResizeService.Stub {
                 setDisplayIdMethod = InputEvent.class.getMethod("setDisplayId", int.class);
             }
             setDisplayIdMethod.invoke(event, displayId);
-            injectMethod.invoke(inputManager, event, 0 /* async */);
+            Object result = injectMethod.invoke(inputManager, event, 0 /* async */);
+            return !(result instanceof Boolean) || (Boolean) result;
         } catch (Exception e) {
             Log.e(TAG, "inject failed", e);
+            Diag.err("inject", e);
+            return false;
         }
     }
 

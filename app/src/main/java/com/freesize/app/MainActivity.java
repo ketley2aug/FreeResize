@@ -2,6 +2,12 @@ package com.freesize.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.OutputStream;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -50,6 +56,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button fix;
     private EditText search;
+    private Button logToggle;
+    private TextView logInfo;
 
     private final Shizuku.OnBinderReceivedListener binderReceived =
             new Shizuku.OnBinderReceivedListener() {
@@ -88,6 +96,36 @@ public class MainActivity extends Activity {
         fix.setAllCaps(false);
         root.addView(fix);
 
+        logInfo = new TextView(this);
+        logInfo.setTextSize(13);
+        root.addView(logInfo);
+        LinearLayout logRow = new LinearLayout(this);
+        logToggle = new Button(this);
+        logToggle.setAllCaps(false);
+        logToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Diag.enabled = !Diag.enabled;
+                Diag.add("MAIN logging on");
+                updateLogUi();
+            }
+        });
+        Button clear = new Button(this);
+        clear.setText("Clear");
+        clear.setAllCaps(false);
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { Diag.clear(); updateLogUi(); }
+        });
+        Button share = new Button(this);
+        share.setText("Export");
+        share.setAllCaps(false);
+        share.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { exportLog(); }
+        });
+        logRow.addView(logToggle, new LinearLayout.LayoutParams(0, -2, 2f));
+        logRow.addView(clear, new LinearLayout.LayoutParams(0, -2, 1f));
+        logRow.addView(share, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(logRow);
+
         search = new EditText(this);
         search.setHint("Search apps");
         search.setSingleLine();
@@ -119,6 +157,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        updateLogUi();
     }
 
     @Override
@@ -127,6 +166,39 @@ public class MainActivity extends Activity {
         Shizuku.removeBinderDeadListener(binderDead);
         Shizuku.removeRequestPermissionResultListener(permissionResult);
         super.onDestroy();
+    }
+
+    private void updateLogUi() {
+        logToggle.setText(Diag.enabled ? "Input log: recording (tap to stop)" : "Input log: off (tap to record)");
+        logInfo.setText("Log lines: " + Diag.size() + " (max " + Diag.MAX_LINES
+                + "). No typed text is recorded.");
+    }
+
+    /** Saves the log to Downloads and offers to share it. */
+    private void exportLog() {
+        String header = "FreeSize input log\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL
+                + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + "App: 1.1\n";
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Downloads.DISPLAY_NAME,
+                    "freesize-input-log-" + System.currentTimeMillis() / 1000 + ".txt");
+            v.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+            v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            OutputStream out = getContentResolver().openOutputStream(uri);
+            out.write(Diag.export(header).getBytes("UTF-8"));
+            out.close();
+            Toast.makeText(this, "Saved to Downloads", Toast.LENGTH_LONG).show();
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(Intent.createChooser(send, "Share log"));
+            } catch (ActivityNotFoundException ignored) { }
+        } catch (Exception e) {
+            Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private boolean ready() {
