@@ -1,9 +1,20 @@
-# FreeSize
+# FreeSize — resizable Android apps for XR glasses
 
-Opens an installed Android app inside a resizable window on a black background.
-Long-press the black area for a size slider (30-100%) and aspect ratio choices.
+FreeSize opens an installed Android app in a resizable window on a black background. Designed for external-display Android devices, especially the VITURE Pro Neckband. This is a community project, not affiliated with VITURE, XREAL or Shizuku.
 
-Requires Android 13 or later and Shizuku 13 or later.
+## Download and compatibility
+
+[Download v1.4](https://github.com/ketley2aug/FreeResize/releases/tag/v1.4). Use the release APK, not a CI TEST ONLY artifact. Android 13+ and Shizuku 13+ required. Tested on VITURE Pro Neckband (Android 13), with Bluetooth air mouse and keyboard; other devices are unverified. The CI-built v1.4 passed 23/23 owner hardware tests. See [validation](docs/CI-VALIDATION-v1.4.md).
+
+SHA-256 of original v1.4 release APK: `b3f9a09dcb8e9ec079563a283e87bae35f8dd88a1c4f541b673b9f38fcd083b9`.
+
+## Features
+
+- 30–100% window size, 12 aspect ratios and per-app settings.
+- Window positioning presets and sliders; text/icon scaling.
+- Compact 11×5 app library and frosted-style controls.
+- Mouse, keyboard and D-pad forwarding; configurable input profiles.
+- Optional corner hotspot and remote menu shortcut.
 
 ## Set up
 1. Install Shizuku (https://shizuku.rikka.app/download/) and FreeSize.
@@ -13,16 +24,14 @@ Requires Android 13 or later and Shizuku 13 or later.
 4. In Shizuku tap **Start** (repeat after every reboot).
 5. Open FreeSize, tap **Grant permission**, then tap an app.
 
-On some phones you also need an extra switch for touch to work, e.g. Xiaomi:
-Developer options > *USB debugging (Security settings)*. Oppo/OnePlus/Realme:
-*Disable permission monitoring*.
+Other Android devices are untested. Do not disable device security controls merely to run FreeSize.
 
 ## Controls
 - Long-press the black area, or (optional, Settings > Menu shortcuts) the invisible corner hotspot or an
   assigned remote button, to open the control panel. Back closes the panel; otherwise Back goes to the app.
 - Panel: window size (30-100%), 12 aspect ratios, text/icon scaling, Window position (3x3 presets + sliders,
   saved per app), Input settings, Menu shortcuts, Back / Home / Restart / Close App.
-- Settings > Immersive mode hides Android's status and navigation bars (off by default).
+- Settings > Immersive mode requests hiding system bars (off by default); the Neckband bottom strip can remain.
 - Settings > Reset all app window sizes to 75% (size only).
 - 100% means the largest window of the chosen ratio that fits the available area.
 - Restart app force-stops the hosted app, so unsaved work in it is lost. Close App closes the hosted app
@@ -39,19 +48,19 @@ your touches to it.
 - The keyboard appears on the phone screen, not inside the window.
 - Changing size or ratio can make an app reload its current screen.
 
-## Build
-Manual build used for every release (Gradle has never been run on this project):
 
-    KEYSTORE=/path/freesize-debug.keystore WORK=/some/dir tools/build.sh   # -> $WORK/build/FreeSize.apk
-    ANDROID_JAR=/some/dir/android.jar tools/test.sh                        # pure-Java tests
+## Known Neckband limitations
 
-Needs JDK 17+, aapt2, aidl, dalvik-exchange, zipalign, apksigner, python3, git, curl. The keystore must be the
-original FreeSize key (alias debug, password android) so updates install over earlier versions.
-The Gradle files are kept for Android Studio but are unverified; an Android Studio build is signed with a
-different key, so uninstall first.
+Physical Home may require clicking the black area first. Bottom navigation space may remain reserved even at 100% size. Remote shortcut recognition varies by device. Newly installed apps may require restarting FreeSize to appear in the library. This is a single hosted-app resizer, not a spatial multi-window or head-tracking system.
 
-## Repository history
-The repository name is FreeResize; the Android app remains FreeSize (`com.freesize.app`).
-Tags v1.0 through v1.4 are imported original source snapshots, not original development commits.
-v1.4 is hardware accepted on VITURE Pro Neckband with known limitations: the bottom navigation area remains reserved, and physical Home may require clicking the black stage first. App library package refresh and personalization are planned for v1.5; fullscreen investigation and reproducible builds are planned for v1.6.
-Keep the existing signing key outside Git. The original APKs are distributed separately from source.
+## Privacy and permissions
+
+Shizuku grants shell-level capabilities for virtual displays, app launching and input forwarding. Only grant permission if you trust the app. The v1.4 manifest does not request INTERNET permission. Optional diagnostic logging is off by default; exported logs can contain device names, app identifiers, input event metadata and crash details. Review before sharing. Typed printing characters are intentionally hidden in diagnostic logs. Hosted apps have their own privacy policies. Stop Shizuku or revoke FreeSize permission when not needed.
+
+## Build and development
+
+See [CI validation and build handoff](docs/CI-VALIDATION-v1.4.md). CI uses pinned Shizuku/framework revisions and disposable test signing by default. Do not install test-key APKs over the official release. Gradle configuration is unverified. Keep all signing keys outside Git. Historical tags are imported snapshots; main is the stable baseline and milestone-e is development.
+
+## Licensing
+
+See [third-party notices](THIRD_PARTY_NOTICES.md). FreeSize's own source license is pending owner selection. Public visibility alone does not grant permission to redistribute or modify the project's own code.
