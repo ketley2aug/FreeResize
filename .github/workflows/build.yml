@@ -1,0 +1,53 @@
+name: FreeSize verification build
+on:
+  push:
+    branches: ['ci/**', main, milestone-e]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aapt aidl dalvik-exchange zipalign apksigner
+          for tool in aapt2 aidl dalvik-exchange zipalign apksigner; do command -v "$tool"; done
+      - name: Fetch and record dependency revisions
+        run: |
+          set -euo pipefail
+          mkdir -p .work
+          git clone --depth 1 https://github.com/RikkaApps/Shizuku-API.git .work/Shizuku-API
+          REV=$(git ls-remote https://github.com/Reginer/aosp-android-jar.git refs/heads/main | cut -f1)
+          test "${#REV}" = 40
+          for api in 33 35; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/Reginer/aosp-android-jar/$REV/android-$api/android.jar" -o ".work/android-$api.jar"
+          done
+          cp .work/android-35.jar .work/android.jar
+          { git rev-parse HEAD; git -C .work/Shizuku-API rev-parse HEAD; echo "$REV"; sha256sum .work/android*.jar; } | tee .work/build-inputs.txt
+      - name: Run existing tests
+        run: bash tools/test.sh
+      - name: Compile with disposable CI signing key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 30 -dname "CN=FreeSize CI TEST ONLY"
+          KEYSTORE="$RUNNER_TEMP/ci.jks" bash tools/build.sh
+          apksigner verify --verbose --print-certs .work/build/FreeSize.apk
+          mkdir -p ci-output
+          cp .work/build/FreeSize.apk ci-output/FreeSize-CI-TEST-ONLY.apk
+          cp .work/build-inputs.txt ci-output/
+          sha256sum ci-output/*.apk > ci-output/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreeSize-CI-TEST-ONLY
+          path: ci-output/
+          if-no-files-found: error
+          retention-days: 7
