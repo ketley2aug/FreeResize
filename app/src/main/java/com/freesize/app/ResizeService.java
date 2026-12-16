@@ -1,0 +1,168 @@
+package com.freesize.app;
+
+import android.content.Context;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.os.Build;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+
+/**
+ * Shizuku user service. Owns a virtual display that draws into the surface the app
+ * hands over, starts the target app on it, and forwards touch/back input.
+ */
+public class ResizeService extends IResizeService.Stub {
+    private static final String TAG = "FreeSize";
+
+    // Some of these DisplayManager flags are hidden, so the values are spelled out.
+    private static final int PUBLIC = 1;
+    private static final int OWN_CONTENT_ONLY = 1 << 3;
+    private static final int SUPPORTS_TOUCH = 1 << 6;
+    private static final int DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    private static final int TRUSTED = 1 << 10;
+    private static final int OWN_FOCUS = 1 << 14; // Android 14+
+
+    private final Context context;
+    private VirtualDisplay display;
+    private volatile int displayId = -1;
+
+    private Object inputManager;
+    private Method injectMethod;
+    private Method setDisplayIdMethod;
+
+    /** Used by Shizuku v13+. */
+    public ResizeService(Context context) {
+        this.context = new ShellContext(context);
+    }
+
+    @Override
+    public synchronized int createDisplay(Surface surface, int width, int height, int dpi) {
+        releaseDisplay();
+        int flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH
+                | DESTROY_CONTENT_ON_REMOVAL | TRUSTED;
+        if (Build.VERSION.SDK_INT >= 34) flags |= OWN_FOCUS;
+        try {
+            Constructor<DisplayManager> constructor =
+                    DisplayManager.class.getDeclaredConstructor(Context.class);
+            constructor.setAccessible(true);
+            DisplayManager manager = constructor.newInstance(context);
+            display = manager.createVirtualDisplay("FreeSize", width, height, dpi, surface, flags);
+        } catch (Exception e) {
+            Log.e(TAG, "createDisplay failed", e);
+            throw new IllegalStateException("Could not create display: " + e);
+        }
+        displayId = display.getDisplay().getDisplayId();
+        // Let portrait-only or landscape-only apps fill the window instead of letterboxing.
+        run("wm", "set-ignore-orientation-request", "-d", String.valueOf(displayId), "true");
+        return displayId;
+    }
+
+    @Override
+    public synchronized void resizeDisplay(int width, int height, int dpi) {
+        if (display != null) display.resize(width, height, dpi);
+    }
+
+    @Override
+    public synchronized void setSurface(Surface surface) {
+        if (display != null) display.setSurface(surface);
+    }
+
+    @Override
+    public synchronized void releaseDisplay() {
+        if (display != null) {
+            display.release();
+            display = null;
+            displayId = -1;
+        }
+    }
+
+    @Override
+    public synchronized String launch(String component, boolean forceStop) {
+        if (display == null) return "No display";
+        // Arguments are passed as an array, so nothing is interpreted by a shell.
+        String output = run("am", "start", forceStop ? "-S" : "-W",
+                "--display", String.valueOf(displayId),
+                "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER",
+                "-f", "0x10000000", // FLAG_ACTIVITY_NEW_TASK
+                "-n", component);
+        boolean failed = output.contains("Error:") || output.contains("SecurityException")
+                || output.contains("Exception occurred");
+        return failed ? output : null;
+    }
+
+    private static String run(String... command) {
+        StringBuilder out = new StringBuilder();
+        try {
+            java.lang.Process process =
+                    new ProcessBuilder(command).redirectErrorStream(true).start();
+            BufferedReader reader =
+                    new BufferedReader(new InputStreamReader(process.getInputStream()));
+            String line;
+            while ((line = reader.readLine()) != null) out.append(line).append('\n');
+            process.waitFor();
+        } catch (IOException e) {
+            out.append("Error: ").append(e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out.toString();
+    }
+
+    @Override
+    public void injectMotion(MotionEvent event) {
+        if (displayId >= 0) inject(event);
+        event.recycle();
+    }
+
+    @Override
+    public void pressBack() {
+        if (displayId < 0) return;
+        long now = SystemClock.uptimeMillis();
+        int[] actions = {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP};
+        for (int action : actions) {
+            inject(new KeyEvent(now, now, action, KeyEvent.KEYCODE_BACK, 0, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM,
+                    InputDevice.SOURCE_KEYBOARD));
+        }
+    }
+
+    /** InputManager injection is hidden API; reflection is unrestricted in this process. */
+    private void inject(InputEvent event) {
+        try {
+            if (injectMethod == null) {
+                Class<?> type;
+                try {
+                    type = Class.forName("android.hardware.input.InputManagerGlobal");
+                } catch (ClassNotFoundException e) {
+                    type = Class.forName("android.hardware.input.InputManager");
+                }
+                inputManager = type.getDeclaredMethod("getInstance").invoke(null);
+                injectMethod = type.getMethod("injectInputEvent", InputEvent.class, int.class);
+                setDisplayIdMethod = InputEvent.class.getMethod("setDisplayId", int.class);
+            }
+            setDisplayIdMethod.invoke(event, displayId);
+            injectMethod.invoke(inputManager, event, 0 /* async */);
+        } catch (Exception e) {
+            Log.e(TAG, "inject failed", e);
+        }
+    }
+
+    @Override
+    public void destroy() {
+        releaseDisplay();
+        System.exit(0);
+    }
+}
