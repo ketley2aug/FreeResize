@@ -55,4 +55,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-This notice does not grant a license to FreeSize's own source code. The project owner has not yet selected one.
+FreeSize's own code is licensed under the [MIT License](LICENSE). Third-party copyright and license terms remain intact. For binary redistribution, accompany each APK with both LICENSE and THIRD_PARTY_NOTICES.md; historical dependency provenance still requires review before public release.
