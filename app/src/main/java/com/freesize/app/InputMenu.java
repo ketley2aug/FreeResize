@@ -1,134 +1,149 @@
 package com.freesize.app;
 
-import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
+import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** Compact input settings panel (temporary, until the Milestone C redesign). */
-final class InputMenu {
-    private static final String[] PROFILES = {"Native", "Smart Mouse", "Touch Compatibility"};
-    private static final String[] DPAD = {"Native navigation", "Mouse scrolling", "Touch swipe scrolling", "Vertical scrolling only"};
-    private static final String[] FOCUS = {"Auto", "Own focus ON", "Own focus OFF"};
+/** Per-app input settings. Behaviour of the profiles is unchanged from v1.2; only the interface is new. */
+final class InputMenu extends Overlay {
+    private static final String[] PROFILE = {"Native", "Smart Mouse", "Touch Compatibility"};
+    private static final String[] PROFILE_DESC = {
+            "Passes your mouse and remote through exactly as they are.",
+            "Click, drag to select, hold still for right-click, hold then move to scroll. Best for Chrome and web apps.",
+            "Clicks become taps, drags become swipes. Best for phone-style and media apps."};
+    private static final String[] DPAD = {"Native navigation", "Mouse scrolling", "Touch swipe scrolling", "Vertical-only scrolling"};
+    private static final String[] DPAD_DESC = {
+            "Arrow keys move focus and seek as the app intends.",
+            "Arrow keys scroll like a mouse wheel.",
+            "Arrow keys swipe the screen.",
+            "Up and Down scroll. Left and Right stay native."};
 
-    final FrameLayout view;
     private final HostActivity host;
-    private final Button profile, dpad, vertical, wheel, focus, log;
-    private final SeekBar sens, hold, back;
-    private final TextView sensLabel, holdLabel, backLabel;
+    private final View[] profile = new View[3], dpad = new View[4], method = new View[2];
+    private final View methodBox, holdBox;
+    private final Ui.Toggle wheel, log;
+    private final TextView sensLabel, holdLabel, scope;
+    private final SeekBar sens, hold;
 
     InputMenu(final HostActivity host) {
+        super(host, 600);
         this.host = host;
-        view = new FrameLayout(host);
-        view.setVisibility(View.GONE);
-        view.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); }
-        });
+        Context c = host;
 
-        LinearLayout panel = new LinearLayout(host);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(16), dp(14), dp(16), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF0202124);
-        bg.setCornerRadius(dp(20));
-        panel.setBackground(bg);
-        panel.setClickable(true);
+        LinearLayout header = new LinearLayout(c);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        View back = Ui.iconButton(c, R.drawable.ic_back);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { host.backToPanel(); }
+        });
+        header.addView(back);
+        LinearLayout titles = new LinearLayout(c);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(Ui.dp(c, 14), 0, 0, 0);
+        titles.addView(Ui.title(c, "Input settings"));
+        scope = Ui.note(c, "");
+        scope.setPadding(0, Ui.dp(c, 4), 0, 0);
+        titles.addView(scope);
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
+        content.addView(header, Ui.fill());
 
-        TextView title = label("Input settings (this app)");
-        title.setTextSize(17);
-        panel.addView(title);
+        content.addView(Ui.section(c, "Input profile"));
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            profile[i] = Ui.option(c, PROFILE[i] + (i == InputConfig.TOUCH ? "  (default)" : ""), PROFILE_DESC[i]);
+            profile[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { host.config().profile = idx; changed(); }
+            });
+            content.addView(profile[i], gapped(c));
+        }
 
-        profile = row(panel, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                host.config().profile = (host.config().profile + 1) % 3;
-                changed();
-            }
-        });
-        dpad = row(panel, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                host.config().dpad = (host.config().dpad + 1) % 4;
-                changed();
-            }
-        });
-        vertical = row(panel, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                host.config().verticalTouch = !host.config().verticalTouch;
-                changed();
-            }
-        });
-        wheel = row(panel, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                host.config().wheelToTouch = !host.config().wheelToTouch;
-                changed();
-            }
-        });
+        content.addView(Ui.section(c, "D-pad"));
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            dpad[i] = Ui.option(c, DPAD[i] + (i == InputConfig.DPAD_MOUSE ? "  (default)" : ""), DPAD_DESC[i]);
+            dpad[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { host.config().dpad = idx; changed(); }
+            });
+            content.addView(dpad[i], gapped(c));
+        }
+        LinearLayout mb = new LinearLayout(c);
+        mb.setOrientation(LinearLayout.VERTICAL);
+        mb.addView(Ui.section(c, "Vertical-only method"));
+        method[0] = Ui.option(c, "Mouse wheel", "Scroll with wheel events.");
+        method[1] = Ui.option(c, "Touch swipe", "Scroll with touchscreen swipes.");
+        for (int i = 0; i < 2; i++) {
+            final boolean touch = i == 1;
+            method[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { host.config().verticalTouch = touch; changed(); }
+            });
+            mb.addView(method[i], gapped(c));
+        }
+        methodBox = mb;
+        content.addView(mb, Ui.fill());
 
-        sensLabel = label("");
-        panel.addView(sensLabel);
-        sens = seek(panel, 275, new Listener() {
+        content.addView(Ui.section(c, "Scrolling"));
+        sensLabel = Ui.body(c, "");
+        sensLabel.setPadding(Ui.dp(c, 4), 0, 0, 0);
+        content.addView(sensLabel);
+        sens = Ui.slider(c);
+        sens.setMax(275);
+        sens.setOnSeekBarChangeListener(new Seek() {
             @Override void set(int p) { host.config().sensPct = p + 25; }
         });
-        holdLabel = label("");
-        panel.addView(holdLabel);
-        hold = seek(panel, 750, new Listener() {
+        content.addView(sens, Ui.fill());
+
+        LinearLayout hb = new LinearLayout(c);
+        hb.setOrientation(LinearLayout.VERTICAL);
+        holdLabel = Ui.body(c, "");
+        holdLabel.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), 0, 0);
+        hb.addView(holdLabel);
+        hold = Ui.slider(c);
+        hold.setMax(750);
+        hold.setOnSeekBarChangeListener(new Seek() {
             @Override void set(int p) { host.config().holdMs = p + 250; }
         });
-        backLabel = label("");
-        panel.addView(backLabel);
-        back = seek(panel, 1200, new Listener() {
-            @Override void set(int p) { host.config().backMs = p + 300; }
+        hb.addView(hold, Ui.fill());
+        wheel = new Ui.Toggle(c, "Mouse wheel scrolls by touch", "Touch Compatibility only.");
+        wheel.setListener(new Ui.Toggle.OnChange() {
+            @Override public void onChange(boolean on) { host.config().wheelToTouch = on; changed(); }
         });
+        hb.addView(wheel, Ui.fill());
+        holdBox = hb;
+        content.addView(hb, Ui.fill());
 
-        focus = row(panel, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                host.setOwnFocusMode((host.ownFocusMode() + 1) % 3);
-                refresh();
+        content.addView(Ui.section(c, "Diagnostics"));
+        log = new Ui.Toggle(c, "Record input log", "Off by default. No typed text is recorded.");
+        log.setListener(new Ui.Toggle.OnChange() {
+            @Override public void onChange(boolean on) {
+                if (on != host.logging()) host.toggleLog();
             }
         });
-        log = row(panel, new View.OnClickListener() {
-            @Override public void onClick(View v) { host.toggleLog(); refresh(); }
-        });
-        Button capture = row(panel, new View.OnClickListener() {
+        content.addView(log, Ui.fill());
+        Ui.gap(content, 8);
+        View capture = Ui.button(c, "Capture focus state", 0, false);
+        capture.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); host.captureFocusDelayed(); }
         });
-        capture.setText("Capture focus state (now, then again after 8 s)");
+        content.addView(capture, Ui.fill());
 
-        LinearLayout actions = new LinearLayout(host);
-        Button reset = button("Reset input settings", new View.OnClickListener() {
+        Ui.gap(content, 18);
+        View reset = Ui.button(c, "Reset input settings", R.drawable.ic_restart, false);
+        reset.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.config().reset(); changed(); }
         });
-        Button home = button("Home", new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); host.goHome(); }
-        });
-        Button close = button("Close", new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); }
-        });
-        actions.addView(reset, new LinearLayout.LayoutParams(0, -2, 2f));
-        actions.addView(home, new LinearLayout.LayoutParams(0, -2, 1f));
-        actions.addView(close, new LinearLayout.LayoutParams(0, -2, 1f));
-        panel.addView(actions);
-
-        ScrollView scroll = new ScrollView(host);
-        scroll.addView(panel);
-        int width = Math.min(host.getResources().getDisplayMetrics().widthPixels - dp(16), dp(440));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, -2,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.setMargins(0, dp(8), 0, dp(8));
-        view.addView(scroll, lp);
+        content.addView(reset, Ui.fill());
     }
 
-    boolean isShowing() { return view.getVisibility() == View.VISIBLE; }
+    private LinearLayout.LayoutParams gapped(Context c) {
+        LinearLayout.LayoutParams lp = Ui.fill();
+        lp.bottomMargin = Ui.dp(c, 8);
+        return lp;
+    }
 
-    void show() { refresh(); view.setVisibility(View.VISIBLE); }
-
-    void hide() { view.setVisibility(View.GONE); }
+    @Override protected void onShow() { refresh(); }
 
     private void changed() {
         host.inputChanged();
@@ -137,74 +152,36 @@ final class InputMenu {
 
     private void refresh() {
         InputConfig c = host.config();
-        profile.setText("Input profile: " + PROFILES[c.profile]);
-        dpad.setText("D-pad: " + DPAD[c.dpad]);
-        vertical.setText("Vertical-only method: " + (c.verticalTouch ? "Touch swipe" : "Mouse scroll"));
-        wheel.setText("Mouse wheel to touch scroll (Touch profile): " + (c.wheelToTouch ? "on" : "off"));
-        sensLabel.setText("Scroll sensitivity " + c.sensPct + "%");
-        holdLabel.setText("Smart Mouse / Touch hold threshold " + c.holdMs + " ms");
-        backLabel.setText("Back long-press threshold " + c.backMs + " ms");
+        scope.setText("This app only: " + host.appLabel());
+        for (int i = 0; i < 3; i++) profile[i].setSelected(i == c.profile);
+        for (int i = 0; i < 4; i++) dpad[i].setSelected(i == c.dpad);
+        method[0].setSelected(!c.verticalTouch);
+        method[1].setSelected(c.verticalTouch);
+        methodBox.setVisibility(c.dpad == InputConfig.DPAD_VERTICAL ? View.VISIBLE : View.GONE);
+        holdBox.setVisibility(c.profile == InputConfig.NATIVE ? View.GONE : View.VISIBLE);
+        wheel.setVisibility(c.profile == InputConfig.TOUCH ? View.VISIBLE : View.GONE);
+        wheel.set(c.wheelToTouch);
         sens.setProgress(c.sensPct - 25);
         hold.setProgress(c.holdMs - 250);
-        back.setProgress(c.backMs - 300);
-        focus.setText("Display focus (applies to next window): " + FOCUS[host.ownFocusMode()]);
-        log.setText(host.logging() ? "Input log: recording (tap to stop)" : "Input log: off (tap to record)");
+        labels();
+        log.set(host.logging());
     }
 
-    private abstract class Listener implements SeekBar.OnSeekBarChangeListener {
+    private void labels() {
+        InputConfig c = host.config();
+        sensLabel.setText("Scroll sensitivity  " + c.sensPct + "%");
+        holdLabel.setText("Long-press threshold  " + c.holdMs + " ms");
+    }
+
+    private abstract class Seek implements SeekBar.OnSeekBarChangeListener {
         abstract void set(int progress);
         @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
             if (!fromUser) return;
             set(progress);
             host.inputChanged();
-            refreshLabels();
+            labels();
         }
         @Override public void onStartTrackingTouch(SeekBar bar) { }
         @Override public void onStopTrackingTouch(SeekBar bar) { }
     }
-
-    private void refreshLabels() {
-        InputConfig c = host.config();
-        sensLabel.setText("Scroll sensitivity " + c.sensPct + "%");
-        holdLabel.setText("Smart Mouse / Touch hold threshold " + c.holdMs + " ms");
-        backLabel.setText("Back long-press threshold " + c.backMs + " ms");
-    }
-
-    private SeekBar seek(LinearLayout panel, int max, Listener l) {
-        SeekBar s = new SeekBar(host);
-        s.setMax(max);
-        s.setProgressTintList(ColorStateList.valueOf(0xFF4FC3F7));
-        s.setThumbTintList(ColorStateList.valueOf(0xFF4FC3F7));
-        s.setPadding(dp(16), dp(10), dp(16), dp(10));
-        s.setOnSeekBarChangeListener(l);
-        panel.addView(s, new LinearLayout.LayoutParams(-1, -2));
-        return s;
-    }
-
-    private Button row(LinearLayout panel, View.OnClickListener l) {
-        Button b = button("", l);
-        panel.addView(b, new LinearLayout.LayoutParams(-1, -2));
-        return b;
-    }
-
-    private Button button(String text, View.OnClickListener l) {
-        Button b = new Button(host);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setBackgroundTintList(ColorStateList.valueOf(0xFF3C4043));
-        b.setOnClickListener(l);
-        return b;
-    }
-
-    private TextView label(String text) {
-        TextView t = new TextView(host);
-        t.setText(text);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(14);
-        t.setPadding(0, dp(6), 0, 0);
-        return t;
-    }
-
-    private int dp(int v) { return Math.round(v * host.getResources().getDisplayMetrics().density); }
 }

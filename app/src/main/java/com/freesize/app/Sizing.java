@@ -21,6 +21,11 @@ final class Sizing {
         return new int[]{even(fitW * percent / 100, availW), even(fitH * percent / 100, availH)};
     }
 
+    /** True if there is enough black margin around the window to long-press (minMargin px on a side). */
+    static boolean hasBlackArea(int availW, int availH, int w, int h, int minMargin) {
+        return (availW - w) / 2 >= minMargin || (availH - h) / 2 >= minMargin;
+    }
+
     /** Density for the virtual display. Scaling it keeps the app looking like a miniature. */
     static int density(int screenDpi, int percent, boolean scaleContent) {
         if (!scaleContent) return screenDpi;

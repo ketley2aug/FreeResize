@@ -1,6 +1,7 @@
 package com.freesize.app;
 
-import android.app.Activity;
+import android.content.pm.ActivityInfo;
+import android.graphics.drawable.Drawable;
 import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
@@ -34,7 +35,7 @@ import java.util.concurrent.Executors;
 import rikka.shizuku.Shizuku;
 
 /** Black stage with the target app drawn in a resizable window in the middle. */
-public class HostActivity extends Activity implements SurfaceHolder.Callback {
+public class HostActivity extends BaseActivity implements SurfaceHolder.Callback {
     static final String EXTRA_COMPONENT = "component";
     private static final String TAG = "FreeSize";
 
@@ -42,7 +43,10 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     private FrameLayout stage;
     private SurfaceView surfaceView;
-    private OptionsMenu menu;
+    private ControlPanel menu;
+    private ShortcutPanel shortcutPanel;
+    private String appLabel;
+    private Drawable appIcon;
     private SharedPreferences prefs;
     private String component;
 
@@ -56,15 +60,25 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     private InputRouter router;
     private InputMenu inputMenu;
     private volatile int targetDisplay = -1;
-    private int backMode;                 // 0 idle, 1 pending (down, undecided), 2 long fired, 3 suppressed
     private long lastBackKeyAt;
-    private final Runnable backLong = new Runnable() {
+    private long lastShortcutAt;
+    private boolean scMouse;
+    private final HotspotGesture hotspot = new HotspotGesture();
+    private final java.util.ArrayList<MotionEvent> hotBuf = new java.util.ArrayList<>();
+    private View hotPreview;
+    private final Runnable hotTimer = new Runnable() {
         @Override public void run() {
-            if (backMode == 1) {
-                backMode = 2;
-                Diag.add("BACK long-press recognised -> open panel");
-                showMenu();
+            if (hotspot.timer()) {
+                Diag.add("HOT  recognised after " + Shortcuts.holdMs + " ms -> open panel");
+                recycleHot();
+                showMenu("corner hotspot");
             }
+        }
+    };
+    private final Runnable removePreview = new Runnable() {
+        @Override public void run() {
+            clearPreview();
+            if (shortcutPanel != null) shortcutPanel.show();
         }
     };
 
@@ -94,10 +108,20 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         component = getIntent().getStringExtra(EXTRA_COMPONENT);
-        prefs = getSharedPreferences("window", MODE_PRIVATE);
-        ratioW = prefs.getInt(component + "/w", 0);
-        ratioH = prefs.getInt(component + "/h", 0);
-        percent = prefs.getInt(component + "/percent", 80);
+        Prefs.migrate(this);
+        Shortcuts.load(this);
+        prefs = Prefs.get(this);
+        ratioW = prefs.getInt(component + "/w", Prefs.DEFAULT_RATIO_W);
+        ratioH = prefs.getInt(component + "/h", Prefs.DEFAULT_RATIO_H);
+        percent = prefs.getInt(component + "/percent", Prefs.DEFAULT_PERCENT);
+        try {
+            ActivityInfo ai = getPackageManager().getActivityInfo(
+                    ComponentName.unflattenFromString(component), 0);
+            appLabel = ai.loadLabel(getPackageManager()).toString();
+            appIcon = ai.loadIcon(getPackageManager());
+        } catch (Exception e) {
+            appLabel = component;
+        }
         scaleContent = prefs.getBoolean(component + "/scale", true);
         cfg.load(prefs, component);
         router = new InputRouter(this);
@@ -131,15 +155,17 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         stage.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                showMenu();
+                showMenu("black-area long press");
                 return true;
             }
         });
 
-        menu = new OptionsMenu(this);
+        menu = new ControlPanel(this);
         stage.addView(menu.view, new FrameLayout.LayoutParams(-1, -1));
         inputMenu = new InputMenu(this);
         stage.addView(inputMenu.view, new FrameLayout.LayoutParams(-1, -1));
+        shortcutPanel = new ShortcutPanel(this);
+        stage.addView(shortcutPanel.view, new FrameLayout.LayoutParams(-1, -1));
 
         // Keep the window clear of the camera cutout.
         stage.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -179,7 +205,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
             fail("Shizuku is not ready: " + e.getMessage());
             return;
         }
-        Toast.makeText(this, "Long-press the black area for options. At full size, use Back.",
+        Toast.makeText(this, "Long-press the black area for options.",
                 Toast.LENGTH_LONG).show();
     }
 
@@ -196,8 +222,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         super.onWindowFocusChanged(hasFocus);
         Diag.add("HOST window focus=" + hasFocus);
         if (!hasFocus) {
-            cancelBack();
-            if (router != null) router.cancelAll();
+            cancelInput();
         }
         if (hasFocus) hideSystemBars();
     }
@@ -218,6 +243,41 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     int ratioW() { return ratioW; }
     int ratioH() { return ratioH; }
     boolean scaleContent() { return scaleContent; }
+
+    /** Applies a size/ratio change, warning first if it would leave no black area and no backup shortcut. */
+    void requestWindow(final int rw, final int rh, final int pct, final boolean scale) {
+        int aw = availableWidth(), ah = availableHeight(), min = Ui.dp(this, 24);
+        int[] now = windowSize(percent);
+        int[] next = Sizing.window(aw, ah, rw, rh, pct);
+        boolean hadBlack = Sizing.hasBlackArea(aw, ah, now[0], now[1], min);
+        boolean willHave = Sizing.hasBlackArea(aw, ah, next[0], next[1], min);
+        if (!hadBlack || willHave || Shortcuts.anyEnabled()) {
+            setWindow(rw, rh, pct, scale);
+            menu.refresh();
+            return;
+        }
+        Diag.add("WARN fullscreen change needs confirmation");
+        Ui.dialog(this, "No black area left",
+                "At this size there is no black border to long-press, and no other menu shortcut is turned on. "
+                        + "Home still works, but you may not be able to reopen this panel. "
+                        + "Remote-button shortcuts are not guaranteed to work with every remote.",
+                new String[]{"Turn on corner hotspot and continue", "Set up remote button", "Continue anyway", "Cancel"},
+                new Runnable[]{
+                        new Runnable() { @Override public void run() {
+                            Shortcuts.hotspotOn = true;
+                            Shortcuts.saveHotspot(HostActivity.this);
+                            setWindow(rw, rh, pct, scale);
+                            menu.refresh();
+                        } },
+                        new Runnable() { @Override public void run() { menu.refresh(); openShortcutPanel(); } },
+                        new Runnable() { @Override public void run() { setWindow(rw, rh, pct, scale); menu.refresh(); } },
+                        new Runnable() { @Override public void run() { menu.refresh(); } }},
+                -1);
+    }
+
+    String appLabel() { return appLabel; }
+    Drawable appIcon() { return appIcon; }
+    float displayAspect() { return availableHeight() > 0 ? (float) availableWidth() / availableHeight() : 1.78f; }
 
     void setWindow(int newRatioW, int newRatioH, int newPercent, boolean newScale) {
         ratioW = newRatioW;
@@ -317,12 +377,133 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     /** Entry for both touch and generic motion events. */
     private void pointer(MotionEvent event) {
+        if (hotspotHandle(event)) return;
+        route(event);
+    }
+
+    private void route(MotionEvent event) {
         try {
             if (router != null && router.handlePointer(event)) return;
         } catch (RuntimeException e) {
             Diag.err("router pointer", e);
         }
         forward(event);
+    }
+
+    // ---- invisible corner hotspot (only presses that start inside the corner are buffered) ----
+
+    private float[] hotspotRect() {
+        float size = Shortcuts.sizeDp * density();
+        return HotspotGesture.rect(Shortcuts.corner, size, stage.getPaddingLeft(), stage.getPaddingTop(),
+                stage.getWidth() - stage.getPaddingRight(), stage.getHeight() - stage.getPaddingBottom());
+    }
+
+    private boolean hotspotHandle(MotionEvent e) {
+        int a = e.getActionMasked();
+        float sx = e.getX() + surfaceView.getLeft(), sy = e.getY() + surfaceView.getTop();
+        if (hotspot.state == HotspotGesture.IDLE) {
+            if (!Shortcuts.hotspotOn || a != MotionEvent.ACTION_DOWN || e.getPointerCount() != 1 || anyMenu()) return false;
+            int b = e.getButtonState();
+            boolean primary = b == 0 || ((b & MotionEvent.BUTTON_PRIMARY) != 0
+                    && (b & (MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY)) == 0);
+            if (!primary || !hotspot.down(sx, sy, hotspotRect(), 12 * density())) return false;
+            hotBuf.add(MotionEvent.obtain(e));
+            handler.postDelayed(hotTimer, Shortcuts.holdMs);
+            Diag.add("HOT  press inside corner, watching");
+            return true;
+        }
+        if (a == MotionEvent.ACTION_DOWN) { // stale state from a lost gesture
+            cancelHotspot();
+            return hotspotHandle(e);
+        }
+        switch (a) {
+            case MotionEvent.ACTION_MOVE: {
+                int res = hotspot.move(sx, sy);
+                if (res == HotspotGesture.SWALLOW) return true;
+                if (res == HotspotGesture.REPLAY) {
+                    Diag.add("HOT  cancelled: pointer moved, replaying press");
+                    replayHot(e);
+                    return true;
+                }
+                return buffer(e);
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                handler.removeCallbacks(hotTimer);
+                int res = hotspot.up();
+                if (a == MotionEvent.ACTION_CANCEL || res != HotspotGesture.REPLAY) {
+                    recycleHot();
+                    return true; // fired (or cancelled): the rest of the press is swallowed
+                }
+                Diag.add("HOT  short click, replaying press");
+                replayHot(e);
+                return true;
+            }
+            default:
+                if (hotspot.state == HotspotGesture.CONSUMED) return true;
+                return buffer(e);
+        }
+    }
+
+    private boolean buffer(MotionEvent e) {
+        if (hotBuf.size() >= 24) {
+            handler.removeCallbacks(hotTimer);
+            hotspot.reset();
+            replayHot(e);
+            return true;
+        }
+        hotBuf.add(MotionEvent.obtain(e));
+        return true;
+    }
+
+    private void replayHot(MotionEvent last) {
+        handler.removeCallbacks(hotTimer);
+        java.util.ArrayList<MotionEvent> copy = new java.util.ArrayList<>(hotBuf);
+        hotBuf.clear();
+        for (MotionEvent b : copy) {
+            route(b);
+            b.recycle();
+        }
+        route(last);
+    }
+
+    private void recycleHot() {
+        for (MotionEvent b : hotBuf) b.recycle();
+        hotBuf.clear();
+    }
+
+    private void cancelHotspot() {
+        handler.removeCallbacks(hotTimer);
+        recycleHot();
+        hotspot.reset();
+    }
+
+    void cancelInput() {
+        if (router != null) router.cancelAll();
+        cancelHotspot();
+    }
+
+    /** Briefly outlines the hotspot (only while settings are open); removed automatically. */
+    void previewHotspot() {
+        shortcutPanel.hideNow();
+        clearPreview();
+        float[] rc = hotspotRect();
+        View v = new View(this);
+        v.setBackground(Ui.shape(this, 10, 0x667DB7FF, Ui.ACCENT, 2));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round(rc[2] - rc[0]), Math.round(rc[3] - rc[1]));
+        lp.leftMargin = Math.round(rc[0]);
+        lp.topMargin = Math.round(rc[1]);
+        stage.addView(v, lp);
+        hotPreview = v;
+        handler.removeCallbacks(removePreview);
+        handler.postDelayed(removePreview, 3000);
+    }
+
+    private void clearPreview() {
+        if (hotPreview != null) {
+            stage.removeView(hotPreview);
+            hotPreview = null;
+        }
     }
 
     /** Sends one event to the virtual display. Used by native forwarding and the router. */
@@ -338,24 +519,65 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    /** Assigned mouse button toggles the panel; handled before any view sees the event. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (mouseShortcut(ev)) return true;
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (mouseShortcut(ev)) return true;
+        return super.dispatchGenericMotionEvent(ev);
+    }
+
+    private boolean mouseShortcut(MotionEvent ev) {
+        if (!Shortcuts.mouseAssigned() || ShortcutLearn.active()) return false;
+        int a = ev.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            int b = ev.getButtonState();
+            if ((b & Shortcuts.mouseMask) != 0 && (b & MotionEvent.BUTTON_PRIMARY) == 0) {
+                scMouse = true;
+                shortcutToggle("assigned mouse button");
+                return true;
+            }
+            scMouse = false;
+            return false;
+        }
+        if (scMouse) {
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) scMouse = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void shortcutToggle(String source) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastShortcutAt < 250) {
+            Diag.add("SC   duplicate shortcut suppressed (" + source + ")");
+            return;
+        }
+        lastShortcutAt = now;
+        toggleMenus(source);
+    }
+
     /**
-     * Keys. Back is handled here exclusively (short/long press state machine); D-pad may be
-     * translated by the router; everything else is forwarded to the hosted app.
-     * Keys routed by Android straight to the virtual display never reach this method.
+     * Keys. Order: learning session, assigned shortcut, Back, then hosted-app forwarding / D-pad translation.
+     * Keys Android routes straight to the virtual display never reach this method.
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        int code = event.getKeyCode();
-        if (code == KeyEvent.KEYCODE_BACK) return backKey(event);
-        boolean menuOpen = menu.isShowing() || inputMenu.isShowing();
-        if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SETTINGS) {
-            // Alternative panel shortcut for remotes/keyboards with a Menu key.
-            if (!menuOpen && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                Diag.key("in ", event, -1, "-> open panel");
-                showMenu();
+        if (ShortcutLearn.onKey(event)) return true;
+        if (Shortcuts.matchesKey(event)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                Diag.key("in ", event, -1, "-> assigned shortcut");
+                shortcutToggle("assigned remote button");
             }
-            return !menuOpen;
+            return true; // holding or releasing never toggles again and is not forwarded
         }
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return backKey(event);
+        boolean menuOpen = anyMenu();
         if (service != null && displayCreated && !menuOpen) {
             Diag.key("in ", event, -1, "");
             try {
@@ -371,54 +593,63 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         return super.dispatchKeyEvent(event);
     }
 
-    /** Short press: exactly one Back to the app. Long press: open panel, send nothing. */
+    /** Plain Back: one Back per press, immediately. With a panel open it closes the panel instead. */
     private boolean backKey(KeyEvent e) {
-        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        Diag.key("in ", e, -1, "state=" + backMode);
+        Diag.key("in ", e, -1, "back");
         lastBackKeyAt = SystemClock.uptimeMillis();
-        if (down) {
-            if (e.getRepeatCount() == 0) {
-                if (menu.isShowing() || inputMenu.isShowing()) {
-                    dismissMenus();
-                    backMode = 3;
-                    Diag.add("BACK down with panel open -> dismiss panel, nothing sent to app");
-                } else {
-                    backMode = 1;
-                    handler.removeCallbacks(backLong);
-                    handler.postDelayed(backLong, cfg.backMs);
-                }
-            }
-            return true; // repeats consumed
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            if (anyMenu()) backFromMenu(); else sendBack();
         }
-        handler.removeCallbacks(backLong);
-        boolean cancelled = (e.getFlags() & KeyEvent.FLAG_CANCELED) != 0;
-        if (backMode == 1 && !cancelled) {
-            Diag.add("BACK short press -> one Back to app");
-            sendBack();
+        return true; // repeats and release are consumed so Back never fires twice
+    }
+
+    private boolean anyMenu() {
+        return menu.isShowing() || inputMenu.isShowing() || shortcutPanel.isShowing();
+    }
+
+    /** One level up: submenus return to the control panel, the control panel closes. */
+    private void backFromMenu() {
+        if (inputMenu.isShowing() || shortcutPanel.isShowing()) backToPanel(); else dismissMenus();
+    }
+
+    void backToPanel() {
+        inputMenu.hide();
+        shortcutPanel.hide();
+        menu.show();
+    }
+
+    void dismissMenus() {
+        menu.hide();
+        inputMenu.hide();
+        shortcutPanel.hide();
+    }
+
+    void toggleMenus(String source) {
+        if (anyMenu()) {
+            Diag.add("MENU close via " + source);
+            dismissMenus();
+        } else {
+            showMenu(source);
         }
-        backMode = 0;
-        return true;
     }
 
-    private void cancelBack() {
-        handler.removeCallbacks(backLong);
-        backMode = 0;
-    }
-
-    private void dismissMenus() {
-        if (inputMenu.isShowing()) inputMenu.hide(); else menu.hide();
-    }
-
-    private boolean anyMenu() { return menu.isShowing() || inputMenu.isShowing(); }
-
-    void showMenu() {
-        if (router != null) router.cancelAll();
+    void showMenu(String source) {
+        cancelInput();
+        Diag.add("MENU open via " + source);
         menu.show();
     }
 
     void openInputMenu() {
-        if (router != null) router.cancelAll();
+        cancelInput();
+        menu.hide();
         inputMenu.show();
+    }
+
+    void openShortcutPanel() {
+        cancelInput();
+        menu.hide();
+        inputMenu.hide();
+        shortcutPanel.show();
     }
 
     InputConfig config() { return cfg; }
@@ -433,9 +664,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     float density() { return getResources().getDisplayMetrics().density; }
 
     /** 0 = Auto (own-focus display flag on Android 14+), 1 = force on, 2 = force off. */
-    int ownFocusMode() { return prefs.getInt("ownFocusMode", 0); }
-
-    void setOwnFocusMode(int mode) { prefs.edit().putInt("ownFocusMode", mode).apply(); }
+    int ownFocusMode() { return prefs.getInt("ownFocusMode", Prefs.OWN_FOCUS_DEFAULT); }
 
     private boolean ownFocus() {
         int m = ownFocusMode();
@@ -473,28 +702,11 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     void captureFocusDelayed() {
         captureFocus("now");
-        Toast.makeText(this, "Captured. Click inside the app; capturing again in 8 s. Export from the main screen.",
+        Toast.makeText(this, "Captured. Click inside the app; capturing again in 8 s. Export from Settings.",
                 Toast.LENGTH_LONG).show();
         handler.postDelayed(new Runnable() {
             @Override public void run() { captureFocus("8 s later"); }
         }, 8000);
-    }
-
-    private static boolean forwardable(KeyEvent e) {
-        switch (e.getKeyCode()) {
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_HOME:
-            case KeyEvent.KEYCODE_APP_SWITCH:
-            case KeyEvent.KEYCODE_POWER:
-            case KeyEvent.KEYCODE_SLEEP:
-            case KeyEvent.KEYCODE_WAKEUP:
-            case KeyEvent.KEYCODE_VOLUME_UP:
-            case KeyEvent.KEYCODE_VOLUME_DOWN:
-            case KeyEvent.KEYCODE_VOLUME_MUTE:
-                return false;
-            default:
-                return (e.getFlags() & KeyEvent.FLAG_CANCELED) == 0;
-        }
     }
 
     boolean logging() { return Diag.enabled; }
@@ -527,6 +739,23 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private static boolean forwardable(KeyEvent e) {
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_HOME:
+            case KeyEvent.KEYCODE_APP_SWITCH:
+            case KeyEvent.KEYCODE_POWER:
+            case KeyEvent.KEYCODE_SLEEP:
+            case KeyEvent.KEYCODE_WAKEUP:
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
+                return false;
+            default:
+                return (e.getFlags() & KeyEvent.FLAG_CANCELED) == 0;
+        }
+    }
+
     void sendBack() {
         if (service == null) return;
         try {
@@ -554,11 +783,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     /** Android's Back callback (gesture / nav-bar Back). Key Backs are consumed before this. */
     private void handleBack() {
         if (SystemClock.uptimeMillis() - lastBackKeyAt < 400) return; // already handled as a key
-        if (anyMenu()) {
-            dismissMenus();
-            return;
-        }
-        sendBack();
+        if (anyMenu()) backFromMenu(); else sendBack();
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) { }
@@ -571,7 +796,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        if (router != null) router.cancelAll();
+        cancelInput();
         surfaceReady = false;
         final IResizeService target = service;
         if (target == null || !displayCreated) return;
@@ -590,7 +815,9 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (router != null) router.cancelAll();
+        clearPreview();
+        cancelInput();
+        ShortcutLearn.cancel();
         pullServiceLog();
         service = null;
         worker.shutdown();

@@ -16,14 +16,14 @@ python3 -I "$R/tools/prep.py" "$SH" $B/shizuku
 for t in MotionEvent Surface KeyEvent; do echo "package android.view; parcelable $t;" > $B/fw/android/view/$t.aidl; done
 aidl -I$B/fw -I$P/aidl -o$B/gen $P/aidl/com/freesize/app/IResizeService.aidl
 for f in $SH/aidl/src/main/aidl/moe/shizuku/server/*.aidl; do aidl -p"$R/tools/framework.aidl" -I$SH/aidl/src/main/aidl -o$B/gen $f; done
-javac -nowarn -source 8 -target 8 -bootclasspath $J -d $B/classes $(find $P/java $B/gen $B/shizuku -name '*.java')
-dalvik-exchange --dex --min-sdk-version=26 --output=$B/classes.dex $B/classes
 VC=$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" "$R/app/build.gradle"); VN=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" "$R/app/build.gradle")
 sed -e "s#<manifest #<manifest package=\"com.freesize.app\" android:versionCode=\"$VC\" android:versionName=\"$VN\" #" \
     -e 's#<queries>#<uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />\n    <queries>#' \
     -e 's#${applicationId}#com.freesize.app#' $P/AndroidManifest.xml > $B/AndroidManifest.xml
 aapt2 compile --dir $P/res -o $B/res.zip
-aapt2 link -I "$W/android-33.jar" --manifest $B/AndroidManifest.xml -o $B/unaligned.apk $B/res.zip
+aapt2 link -I "$W/android-33.jar" --java $B/gen --manifest $B/AndroidManifest.xml -o $B/unaligned.apk $B/res.zip
+javac -nowarn -source 8 -target 8 -bootclasspath $J -d $B/classes $(find $P/java $B/gen $B/shizuku -name '*.java')
+dalvik-exchange --dex --min-sdk-version=26 --output=$B/classes.dex $B/classes
 (cd $B && zip -q unaligned.apk classes.dex)
 zipalign -f -p 4 $B/unaligned.apk $B/aligned.apk
 apksigner sign --ks "$KS" --ks-pass pass:android --out $B/FreeSize.apk $B/aligned.apk
