@@ -49,3 +49,9 @@ Needs JDK 17+, aapt2, aidl, dalvik-exchange, zipalign, apksigner, python3, git, 
 original FreeSize key (alias debug, password android) so updates install over earlier versions.
 The Gradle files are kept for Android Studio but are unverified; an Android Studio build is signed with a
 different key, so uninstall first.
+
+## Repository history
+The repository name is FreeResize; the Android app remains FreeSize (`com.freesize.app`).
+Tags v1.0 through v1.4 are imported original source snapshots, not original development commits.
+v1.4 is hardware accepted on VITURE Pro Neckband with known limitations: the bottom navigation area remains reserved, and physical Home may require clicking the black stage first. App library package refresh and personalization are planned for v1.5; fullscreen investigation and reproducible builds are planned for v1.6.
+Keep the existing signing key outside Git. The original APKs are distributed separately from source.

@@ -3,3 +3,11 @@ build/
 local.properties
 .idea/
 *.apk
+
+.work/
+*.keystore
+*.jks
+*.p12
+*.pem
+.env
+.env.*
