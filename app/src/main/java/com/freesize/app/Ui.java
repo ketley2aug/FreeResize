@@ -31,10 +31,24 @@ final class Ui {
     static final int BG = 0xFF000000;
     static final int TEXT = 0xFFF2F4F7;
     static final int TEXT2 = 0xFFAEB5C2;
-    static final int ACCENT = 0xFF8DB8F2;      // muted blue
+    static int ACCENT = 0xFF8DB8F2;            // muted blue by default; user-selectable (Appearance)
     static final int DANGER = 0xFFFF8F86;      // subtle red
-    static final int GLASS_TOP = 0xEB2B2E34;
-    static final int GLASS_BOTTOM = 0xEB181A1F;
+    static final int GLASS_TOP_RGB = 0x2B2E34, GLASS_BOTTOM_RGB = 0x181A1F;
+    static int GLASS_TOP = 0xF72B2E34;         // alpha follows Appearance.opacity (default 97%)
+    static int GLASS_BOTTOM = 0xF7181A1F;
+
+    /** Re-reads accent and panel opacity from Appearance. Views built afterwards use the new values. */
+    static void refreshPalette() {
+        ACCENT = Appearance.accent();
+        GLASS_TOP = Appearance.withOpacity(GLASS_TOP_RGB, Appearance.opacity);
+        GLASS_BOTTOM = Appearance.withOpacity(GLASS_BOTTOM_RGB, Appearance.opacity);
+    }
+
+    static int lighten(int c, float f) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        r += Math.round((255 - r) * f); g += Math.round((255 - g) * f); b += Math.round((255 - b) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
     static final int BORDER = 0x33FFFFFF;      // translucent white hairline
     static final int FILL = 0x1AFFFFFF;        // idle control fill
     static final int FILL_HOVER = 0x2BFFFFFF;
@@ -64,9 +78,12 @@ final class Ui {
     }
 
     /** Simulated frosted glass: vertical translucent gradient + hairline border. Static; nothing is captured or blurred. */
-    static Drawable glass(Context c, float rDp) {
+    static Drawable glass(Context c, float rDp) { return glass(c, rDp, Appearance.opacity); }
+
+    /** Same glass at an explicit opacity (used by the live Appearance preview). */
+    static Drawable glass(Context c, float rDp, int opacityPct) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{GLASS_TOP, GLASS_BOTTOM});
+                new int[]{Appearance.withOpacity(GLASS_TOP_RGB, opacityPct), Appearance.withOpacity(GLASS_BOTTOM_RGB, opacityPct)});
         g.setCornerRadius(dp(c, rDp));
         g.setStroke(Math.max(1, dp(c, 1)), BORDER);
         return g;
@@ -362,7 +379,7 @@ final class Ui {
             paint.setColor(TRACK);
             r.set(in, cy - track / 2, in + tw, cy + track / 2);
             canvas.drawRoundRect(r, track / 2, track / 2, paint);
-            paint.setColor(isPressed() || isHovered() ? 0xFFB4D0F7 : ACCENT);
+            paint.setColor(isPressed() || isHovered() ? lighten(ACCENT, 0.3f) : ACCENT);
             r.set(in, cy - track / 2, in + tw * frac, cy + track / 2);
             canvas.drawRoundRect(r, track / 2, track / 2, paint);
             float tr = SLIDER_THUMB * density / 2f * (isPressed() ? 1.15f : 1f), cx = in + tw * frac;
@@ -512,4 +529,101 @@ final class Ui {
         d.show();
         if (box.getChildCount() > 0) box.getChildAt(box.getChildCount() - 1).requestFocus();
     }
+
+    /** Compact selectable capsule ("chip") for option rows. Use setSelected to show the choice. */
+    static View chip(Context c, String label) {
+        LinearLayout b = new LinearLayout(c);
+        b.setGravity(Gravity.CENTER);
+        b.setMinimumHeight(dp(c, 32));
+        b.setPadding(dp(c, 10), dp(c, 3), dp(c, 10), dp(c, 3));
+        b.setBackground(control(c, 16, false, FILL));
+        b.setFocusable(true);
+        b.setClickable(true);
+        TextView t = text(c, T_SMALL, TEXT, true);
+        t.setText(label);
+        t.setSingleLine();
+        b.addView(t);
+        b.setTag(t);
+        return b;
+    }
+
+    /** Small round colour swatch; selected ring shows the choice. */
+    static View swatch(Context c, final int color) {
+        View v = new View(c) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void drawableStateChanged() { super.drawableStateChanged(); invalidate(); }
+            @Override protected void onDraw(Canvas cv) {
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy);
+                float d = getResources().getDisplayMetrics().density;
+                if (isSelected() || isFocused() || isHovered()) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(2 * d);
+                    p.setColor(isSelected() ? 0xFFFFFFFF : 0x88FFFFFF);
+                    cv.drawCircle(cx, cy, r - d, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(color);
+                cv.drawCircle(cx, cy, r - 5 * d, p);
+            }
+        };
+        v.setFocusable(true);
+        v.setClickable(true);
+        return v;
+    }
+
+    /** Thin text field in the shared style (numbers or short names). */
+    static android.widget.EditText field(Context c, String hint, boolean numeric, int maxChars) {
+        android.widget.EditText e = new android.widget.EditText(c);
+        e.setHint(hint);
+        e.setHintTextColor(TEXT2);
+        e.setTextColor(TEXT);
+        e.setTextSize(T_BODY);
+        e.setSingleLine();
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxChars)});
+        if (numeric) e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        e.setGravity(Gravity.CENTER_VERTICAL);
+        e.setPadding(dp(c, 12), 0, dp(c, 12), 0);
+        e.setBackground(control(c, H_BUTTON / 2, false, FILL));
+        return e;
+    }
+
+    /** Dialog with one text field and OK / Cancel. onOk receives the trimmed text. */
+    static void prompt(Activity a, String title, String initial, String hint, final TextCallback onOk) {
+        final Dialog d = new Dialog(a, R.style.FreeSizeDialog);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(a, PAD_PANEL + 4), dp(a, PAD_PANEL + 2), dp(a, PAD_PANEL + 4), dp(a, PAD_PANEL));
+        box.setBackground(glass(a, R_PANEL));
+        TextView t = title(a, title);
+        t.setTextSize(T_HEAD + 2);
+        box.addView(t);
+        final android.widget.EditText input = field(a, hint, false, Presets.NAME_MAX);
+        input.setText(initial);
+        input.setSelection(input.getText().length());
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, dp(a, H_BUTTON + 4));
+        ilp.topMargin = dp(a, 10);
+        box.addView(input, ilp);
+        LinearLayout row = new LinearLayout(a);
+        View ok = button(a, "OK", 0, false), cancel = button(a, "Cancel", 0, false);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); onOk.text(input.getText().toString().trim()); }
+        });
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        });
+        row.addView(cancel, weight(a, 1f, 3));
+        row.addView(ok, weight(a, 1f, 3));
+        LinearLayout.LayoutParams rlp = fill();
+        rlp.topMargin = dp(a, 12);
+        box.addView(row, rlp);
+        d.setContentView(box);
+        int w = Math.min(a.getResources().getDisplayMetrics().widthPixels - dp(a, 32), dp(a, 400));
+        d.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        d.show();
+        input.requestFocus();
+    }
+
+    interface TextCallback { void text(String s); }
 }

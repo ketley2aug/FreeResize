@@ -32,12 +32,12 @@ final class ControlPanel extends Overlay {
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final TextView subtitle;
     private final Ui.SliderRow size;
-    private final Ui.Toggle scaleToggle;
+    private Tile customTile;
     private final List<Tile> tiles = new ArrayList<>();
     private int pendingPct;
     private final Runnable apply = new Runnable() {
         @Override public void run() {
-            host.requestWindow(host.ratioW(), host.ratioH(), pendingPct, host.scaleContent());
+            host.requestWindow(host.ratioW(), host.ratioH(), pendingPct);
         }
     };
 
@@ -91,11 +91,17 @@ final class ControlPanel extends Overlay {
         content.addView(size, Ui.fill());
 
         // ---- aspect ratio: one compact row per group ----
+        android.graphics.Paint mp = new android.graphics.Paint();
+        mp.setTextSize(Ui.T_LABEL * c.getResources().getDisplayMetrics().scaledDensity);
+        float widest = 0;
+        for (String gname : GROUPS) widest = Math.max(widest, mp.measureText(gname));
+        final int labelW = (int) Math.ceil(widest) + Ui.dp(c, 8); // fits the longest label on one line
         for (int g = 0; g < GROUPS.length; g++) {
             LinearLayout line = new LinearLayout(c);
             line.setGravity(Gravity.CENTER_VERTICAL);
             TextView gl = Ui.note(c, GROUPS[g]);
-            line.addView(gl, new LinearLayout.LayoutParams(Ui.dp(c, 62), -2));
+            gl.setSingleLine();
+            line.addView(gl, new LinearLayout.LayoutParams(labelW, -2));
             LinearLayout tilesRow = new LinearLayout(c);
             int slots = 0;
             for (int i = 0; i < RATIOS[g].length; i++) {
@@ -103,7 +109,7 @@ final class ControlPanel extends Overlay {
                 Tile t = new Tile(c, rw, rh);
                 t.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        host.requestWindow(rw, rh, host.percent(), host.scaleContent());
+                        host.requestWindow(rw, rh, host.percent());
                     }
                 });
                 tiles.add(t);
@@ -111,23 +117,20 @@ final class ControlPanel extends Overlay {
                 tilesRow.addView(t, tileLp(c, wgt));
                 slots += (int) wgt;
             }
+            if (g == 0) {
+                customTile = new Tile(c, -1, -1);
+                customTile.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { host.openRatioPanel(); }
+                });
+                tilesRow.addView(customTile, tileLp(c, 1f));
+                slots += 1;
+            }
             if (slots < 5) tilesRow.addView(new View(c), tileLp(c, 5 - slots));
             line.addView(tilesRow, new LinearLayout.LayoutParams(0, -2, 1f));
             LinearLayout.LayoutParams lp = Ui.fill();
             lp.topMargin = Ui.dp(c, 4);
             content.addView(line, lp);
         }
-
-        // ---- text and icons ----
-        scaleToggle = new Ui.Toggle(c, "Scale text and icons", "Smaller windows show proportionally smaller text.");
-        scaleToggle.setListener(new Ui.Toggle.OnChange() {
-            @Override public void onChange(boolean on) {
-                host.requestWindow(host.ratioW(), host.ratioH(), host.percent(), on);
-            }
-        });
-        LinearLayout.LayoutParams tlp = Ui.fill();
-        tlp.topMargin = Ui.dp(c, 8);
-        content.addView(scaleToggle, tlp);
 
         // ---- position / input / shortcuts ----
         LinearLayout settings = new LinearLayout(c);
@@ -140,6 +143,16 @@ final class ControlPanel extends Overlay {
         LinearLayout.LayoutParams slp = Ui.fill();
         slp.topMargin = Ui.dp(c, 8);
         content.addView(settings, slp);
+
+        // ---- scaling / presets ----
+        LinearLayout more = new LinearLayout(c);
+        more.addView(button(c, "Display scaling", R.drawable.ic_scale, false, new Runnable() {
+            @Override public void run() { host.openScalingPanel(); } }), Ui.weight(c, 1f, 3));
+        more.addView(button(c, "Window presets", R.drawable.ic_presets, false, new Runnable() {
+            @Override public void run() { host.openPresetPanel(); } }), Ui.weight(c, 1f, 3));
+        LinearLayout.LayoutParams mlp = Ui.fill();
+        mlp.topMargin = Ui.dp(c, 6);
+        content.addView(more, mlp);
 
         // ---- application actions ----
         LinearLayout actions = new LinearLayout(c);
@@ -174,6 +187,8 @@ final class ControlPanel extends Overlay {
 
     @Override protected void onShow() { refresh(); }
 
+    static boolean isBuiltIn(int w, int h) { return Ratios.isBuiltIn(w, h); }
+
     static String ratioName(int w, int h) { return w == 0 ? "Standard Screen" : w + ":" + h; }
 
     void refresh() {
@@ -181,7 +196,10 @@ final class ControlPanel extends Overlay {
         size.setValue(p);
         subtitle.setText(p + "% · " + ratioName(host.ratioW(), host.ratioH()) + " · " + host.positionName());
         for (Tile t : tiles) t.setSelected(t.rw == host.ratioW() && t.rh == host.ratioH());
-        scaleToggle.set(host.scaleContent());
+        boolean custom = !isBuiltIn(host.ratioW(), host.ratioH());
+        customTile.setSelected(custom);
+        if (custom && host.ratioW() > 0) customTile.shape.setAspect((float) host.ratioW() / host.ratioH());
+        customTile.setLabelText(custom ? host.ratioW() + ":" + host.ratioH() : "Custom");
         float aspect = host.displayAspect();
         for (Tile t : tiles) if (t.rw == 0) t.shape.setAspect(aspect);
     }
@@ -190,6 +208,8 @@ final class ControlPanel extends Overlay {
     private static final class Tile extends LinearLayout {
         final int rw, rh;
         final Shape shape;
+        TextView label;
+        void setLabelText(String t) { label.setText(t); }
 
         Tile(Context c, int rw, int rh) {
             super(c);
@@ -201,10 +221,10 @@ final class ControlPanel extends Overlay {
             setBackground(Ui.control(c, Ui.R_TILE, false, Ui.FILL));
             setFocusable(true);
             setClickable(true);
-            shape = new Shape(c, rw == 0 ? 1.78f : (float) rw / rh);
+            shape = new Shape(c, rw <= 0 ? 1.78f : (float) rw / rh);
             addView(shape, new LayoutParams(-1, Ui.dp(c, 24)));
-            TextView label = Ui.text(c, Ui.T_SMALL, Ui.TEXT, true);
-            label.setText(rw == 0 ? "Standard Screen" : rw + ":" + rh);
+            label = Ui.text(c, Ui.T_SMALL, Ui.TEXT, true);
+            label.setText(rw < 0 ? "Custom" : rw == 0 ? "Standard Screen" : rw + ":" + rh);
             label.setSingleLine();
             label.setGravity(Gravity.CENTER);
             label.setPadding(0, Ui.dp(c, 3), 0, 0);
