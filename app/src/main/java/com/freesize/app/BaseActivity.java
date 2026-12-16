@@ -73,6 +73,12 @@ abstract class BaseActivity extends Activity {
     }
 
     @Override
+    protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        Appearance.load(this); Ui.refreshPalette(); // accent + panel opacity, before any view is built
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) applyBars();

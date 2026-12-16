@@ -16,17 +16,25 @@ import rikka.shizuku.Shizuku;
 
 /** Global settings in compact glass cards: shortcuts, display, window sizes, diagnostics, Shizuku, about. */
 public class SettingsActivity extends BaseActivity {
-    private static final String VERSION_NAME = "1.4";
+    private static final String VERSION_NAME = "1.5";
     private static final String[] FOCUS = {"Auto", "Own focus ON", "Own focus OFF"};
     private static final String[] FOCUS_DESC = {
             "Own focus only on Android 14 and later.",
             "Keeps physical Home working while an app is open. Recommended for the VITURE Neckband.",
             "Never set the own-focus flag."};
 
+    private static int savedScroll;
     private ShortcutSettings shortcuts;
     private final View[] focus = new View[3];
     private Ui.Toggle record, immersive;
     private TextView logInfo, shizuku;
+    private ScrollView scrollRef;
+
+    private void rebuild() {
+        savedScroll = scrollRef.getScrollY();
+        Ui.refreshPalette();
+        recreate();
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -71,6 +79,8 @@ public class SettingsActivity extends BaseActivity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, 0, 0, Ui.dp(this, 20));
         scroll.addView(col, new ScrollView.LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL));
+        scrollRef = scroll;
+        scroll.post(new Runnable() { @Override public void run() { scrollRef.scrollTo(0, savedScroll); savedScroll = 0; } });
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // ---- menu shortcuts ----
@@ -108,6 +118,13 @@ public class SettingsActivity extends BaseActivity {
         disp.addView(fn, Ui.fill());
         col.addView(card("Display", disp).root, Ui.fillGap(this));
 
+        // ---- appearance ----
+        col.addView(card("Appearance", PersonalizationCards.appearance(this, new Runnable() {
+            @Override public void run() { rebuild(); } })).root, Ui.fillGap(this));
+
+        // ---- default window settings ----
+        col.addView(card("Default window settings", PersonalizationCards.defaults(this)).root, Ui.fillGap(this));
+
         // ---- window sizes ----
         LinearLayout ws = new LinearLayout(this);
         ws.setOrientation(LinearLayout.VERTICAL);
@@ -119,7 +136,19 @@ public class SettingsActivity extends BaseActivity {
         TextView wn = Ui.note(this, "Size only. Aspect ratio, text scaling, input, position and all other settings are kept. App data is never touched.");
         wn.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
         ws.addView(wn, Ui.fill());
-        col.addView(card("Window sizes", ws).root, Ui.fillGap(this));
+        View clr = Ui.button(this, "Clear Recent Apps", 0, false);
+        clr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Ui.dialog(SettingsActivity.this, "Clear recent apps?", "Only the Recent list is emptied.",
+                        new String[]{"Clear", "Cancel"}, new Runnable[]{new Runnable() { @Override public void run() {
+                            Prefs.get(SettingsActivity.this).edit().remove("g.recent").apply();
+                        } }, null}, -1);
+            }
+        });
+        LinearLayout.LayoutParams clp = Ui.fill();
+        clp.topMargin = Ui.dp(this, 8);
+        ws.addView(clr, clp);
+        col.addView(card("Window sizes and recent apps", ws).root, Ui.fillGap(this));
 
         // ---- diagnostics ----
         LinearLayout dg = new LinearLayout(this);

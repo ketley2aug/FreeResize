@@ -46,6 +46,9 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     private ControlPanel menu;
     private ShortcutPanel shortcutPanel;
     private PositionPanel positionPanel;
+    private CustomRatioPanel ratioPanel;
+    private ScalingPanel scalingPanel;
+    private PresetPanel presetPanel;
     private float posX = Position.CENTER, posY = Position.CENTER;
     private String lastInsets = "";
     private String appLabel;
@@ -88,7 +91,8 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     private int ratioW;
     private int ratioH;
     private int percent;
-    private boolean scaleContent;
+    private int dmode = Density.AUTO;
+    private int dval = Density.DEFAULT_PCT;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
@@ -114,9 +118,13 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         Prefs.migrate(this);
         Shortcuts.load(this);
         prefs = Prefs.get(this);
-        ratioW = prefs.getInt(component + "/w", Prefs.DEFAULT_RATIO_W);
-        ratioH = prefs.getInt(component + "/h", Prefs.DEFAULT_RATIO_H);
-        percent = prefs.getInt(component + "/percent", Prefs.DEFAULT_PERCENT);
+        Prefs.initializeApp(prefs, component);
+        // Apps without stored settings follow the configurable defaults (factory: 75% / 16:9 / Center / Automatic)
+        int[] defRatio = Prefs.defRatio(prefs);
+        ratioW = Prefs.safeInt(prefs, component + "/w", defRatio[0]);
+        ratioH = Prefs.safeInt(prefs, component + "/h", defRatio[1]);
+        if (!(ratioW == 0 && ratioH == 0) && Ratios.validate(ratioW, ratioH) != null) { ratioW = defRatio[0]; ratioH = defRatio[1]; }
+        percent = Math.max(Sizing.MIN_PERCENT, Math.min(Sizing.MAX_PERCENT, Prefs.safeInt(prefs, component + "/percent", Prefs.defPercent(prefs))));
         posX = Prefs.getPos(prefs, component, true);
         posY = Prefs.getPos(prefs, component, false);
         try {
@@ -127,8 +135,12 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         } catch (Exception e) {
             appLabel = component;
         }
-        scaleContent = prefs.getBoolean(component + "/scale", true);
+        dmode = Prefs.appDMode(prefs, component);
+        dval = Prefs.appDVal(prefs, component);
         cfg.load(prefs, component);
+        // a never-configured app starts from the default input profile / D-pad mode (InputConfig itself is unchanged)
+        if (!prefs.contains(component + "/in.profile")) cfg.profile = Prefs.defProfile(prefs);
+        if (!prefs.contains(component + "/in.dpad")) cfg.dpad = Prefs.defDpad(prefs);
         router = new InputRouter(this);
         Diag.restoreCrash(this);
         Diag.installCrashHandler(this);
@@ -173,6 +185,12 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         stage.addView(shortcutPanel.view, new FrameLayout.LayoutParams(-1, -1));
         positionPanel = new PositionPanel(this);
         stage.addView(positionPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        ratioPanel = new CustomRatioPanel(this);
+        stage.addView(ratioPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        scalingPanel = new ScalingPanel(this);
+        stage.addView(scalingPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        presetPanel = new PresetPanel(this);
+        stage.addView(presetPanel.view, new FrameLayout.LayoutParams(-1, -1));
 
         // Content area = display minus camera cutout, and (Immersive Mode) minus any system bar that is showing.
         stage.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -254,18 +272,25 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     int percent() { return percent; }
     int ratioW() { return ratioW; }
     int ratioH() { return ratioH; }
-    boolean scaleContent() { return scaleContent; }
+    int densityMode() { return dmode; }
+    int densityValue() { return dval; }
+    int displayDpi() { return getResources().getConfiguration().densityDpi; }
 
     /** Applies a size/ratio change, warning first if it would leave no black area and no backup shortcut. */
-    void requestWindow(final int rw, final int rh, final int pct, final boolean scale) {
+    void requestWindow(final int rw, final int rh, final int pct) {
+        guarded(rw, rh, pct, new Runnable() { @Override public void run() { setWindow(rw, rh, pct); } });
+    }
+
+    /** Runs commit now, or after the "no black area" confirmation when the new geometry would hide every way back. */
+    void guarded(int rw, int rh, int pct, final Runnable commit) {
         int aw = availableWidth(), ah = availableHeight(), min = Ui.dp(this, 24);
         int[] now = windowSize(percent);
         int[] next = Sizing.window(aw, ah, rw, rh, pct);
         boolean hadBlack = Sizing.hasBlackArea(aw, ah, now[0], now[1], min);
         boolean willHave = Sizing.hasBlackArea(aw, ah, next[0], next[1], min);
         if (!hadBlack || willHave || Shortcuts.anyEnabled()) {
-            setWindow(rw, rh, pct, scale);
-            menu.refresh();
+            commit.run();
+            refreshPanels();
             return;
         }
         Diag.add("WARN fullscreen change needs confirmation");
@@ -278,33 +303,110 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                         new Runnable() { @Override public void run() {
                             Shortcuts.hotspotOn = true;
                             Shortcuts.saveHotspot(HostActivity.this);
-                            setWindow(rw, rh, pct, scale);
-                            menu.refresh();
+                            commit.run();
+                            refreshPanels();
                         } },
-                        new Runnable() { @Override public void run() { menu.refresh(); openShortcutPanel(); } },
-                        new Runnable() { @Override public void run() { setWindow(rw, rh, pct, scale); menu.refresh(); } },
-                        new Runnable() { @Override public void run() { menu.refresh(); } }},
+                        new Runnable() { @Override public void run() { refreshPanels(); openShortcutPanel(); } },
+                        new Runnable() { @Override public void run() { commit.run(); refreshPanels(); } },
+                        new Runnable() { @Override public void run() { refreshPanels(); } }},
                 -1);
+    }
+
+    void refreshPanels() {
+        menu.refresh();
+        if (ratioPanel.isShowing()) ratioPanel.refresh();
+        if (scalingPanel.isShowing()) scalingPanel.refresh();
+        if (presetPanel.isShowing()) presetPanel.refresh();
     }
 
     String appLabel() { return appLabel; }
     Drawable appIcon() { return appIcon; }
     float displayAspect() { return availableHeight() > 0 ? (float) availableWidth() / availableHeight() : 1.78f; }
 
-    void setWindow(int newRatioW, int newRatioH, int newPercent, boolean newScale) {
+    void setWindow(int newRatioW, int newRatioH, int newPercent) {
         ratioW = newRatioW;
         ratioH = newRatioH;
         percent = newPercent;
-        scaleContent = newScale;
         prefs.edit()
                 .putInt(component + "/w", ratioW)
                 .putInt(component + "/h", ratioH)
                 .putInt(component + "/percent", percent)
-                .putBoolean(component + "/scale", scaleContent)
                 .apply();
         applySize();
         logGeometry("window changed");
-        syncDisplay(); // density may change while the pixel size does not
+        syncDisplay(); // Automatic density follows the window size
+    }
+
+    /** Density mode change: never touches window size or position. Also keeps the v1.4 /scale boolean for downgrades. */
+    void setDensity(int mode, int value) {
+        dmode = Density.validMode(mode);
+        dval = Density.clampPct(value);
+        prefs.edit()
+                .putInt(component + "/dmode", dmode)
+                .putInt(component + "/dval", dval)
+                .putBoolean(component + "/scale", dmode != Density.ORIGINAL)
+                .apply();
+        syncDisplay();
+    }
+
+    /** Applies a saved preset: size, ratio, position and scaling in one step, with one virtual-display resize. */
+    void applyPreset(final Presets.Preset pr) {
+        final Presets.Preset p = pr.copy(pr.name);
+        guarded(p.rw, p.rh, p.pct, new Runnable() {
+            @Override public void run() {
+                ratioW = p.rw; ratioH = p.rh; percent = p.pct;
+                posX = Position.clamp01(p.px); posY = Position.clamp01(p.py);
+                dmode = Density.validMode(p.dmode); dval = Density.clampPct(p.dval);
+                prefs.edit()
+                        .putInt(component + "/w", ratioW).putInt(component + "/h", ratioH).putInt(component + "/percent", percent)
+                        .putFloat(component + "/px", posX).putFloat(component + "/py", posY)
+                        .putInt(component + "/dmode", dmode).putInt(component + "/dval", dval)
+                        .putBoolean(component + "/scale", dmode != Density.ORIGINAL)
+                        .apply();
+                applySize();
+                logGeometry("preset applied");
+                Diag.add("PRESET applied " + p.pct + "% " + p.rw + ":" + p.rh + " pos=" + posX + "," + posY + " " + Density.modeName(dmode));
+                syncDisplay();
+            }
+        });
+    }
+
+    Presets.Preset currentAsPreset(String name) {
+        return Presets.make(name, percent, ratioW, ratioH, posX, posY, dmode, dval);
+    }
+
+    java.util.List<Presets.Preset> presets() {
+        int[] bad = {0};
+        java.util.List<Presets.Preset> l = Presets.parse(Prefs.safeString(prefs, component + "/presets"), bad);
+        if (bad[0] > 0) Diag.add("PREF invalid presets skipped: " + bad[0]);
+        return l;
+    }
+
+    void savePresets(java.util.List<Presets.Preset> l) {
+        prefs.edit().putString(component + "/presets", Presets.serialize(l)).apply();
+    }
+
+    java.util.List<Ratios.Entry> savedRatios() {
+        int[] bad = {0};
+        java.util.List<Ratios.Entry> l = Ratios.parse(Prefs.safeString(prefs, "g.ratios"), bad);
+        if (bad[0] > 0) Diag.add("PREF invalid custom ratios skipped: " + bad[0]);
+        return l;
+    }
+
+    void saveRatios(java.util.List<Ratios.Entry> l) {
+        prefs.edit().putString("g.ratios", Ratios.serialize(l)).apply();
+    }
+
+    void applyCustomRatio(int w, int h) {
+        Diag.add("RATIO custom applied " + w + ":" + h);
+        requestWindow(w, h, percent);
+    }
+
+    void resetInput() {
+        cfg.reset();
+        cfg.profile = Prefs.defProfile(prefs);
+        cfg.dpad = Prefs.defDpad(prefs);
+        inputChanged();
     }
 
     /**
@@ -401,8 +503,9 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         int[] wanted = windowSize(percent);
         if (width != wanted[0] || height != wanted[1]) return;
 
-        final int dpi = Sizing.density(
-                getResources().getConfiguration().densityDpi, percent, scaleContent);
+        final int screenDpi = getResources().getConfiguration().densityDpi;
+        final int dpi = Density.dpi(screenDpi, percent, dmode, dval);
+        if (Diag.enabled) Diag.add("DENS mode=" + Density.modeName(dmode) + " val=" + dval + " screen=" + screenDpi + " applied=" + dpi);
         final boolean create = !displayCreated;
         displayCreated = true;
         worker.execute(new Runnable() {
@@ -411,7 +514,9 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 try {
                     if (create) {
                         targetDisplay = target.createDisplay(holder.getSurface(), width, height, dpi, ownFocus());
-                        report(target.launch(component, false));
+                        String err = target.launch(component, false);
+                        if (err == null) recordRecent();
+                        report(err);
                     } else {
                         target.resizeDisplay(width, height, dpi);
                         target.setSurface(holder.getSurface());
@@ -687,19 +792,27 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         return true; // repeats and release are consumed so Back never fires twice
     }
 
+    private boolean subMenuShowing() {
+        return inputMenu.isShowing() || shortcutPanel.isShowing() || positionPanel.isShowing()
+                || ratioPanel.isShowing() || scalingPanel.isShowing() || presetPanel.isShowing();
+    }
+
     private boolean anyMenu() {
-        return menu.isShowing() || inputMenu.isShowing() || shortcutPanel.isShowing() || positionPanel.isShowing();
+        return menu.isShowing() || subMenuShowing();
     }
 
     /** One level up: submenus return to the control panel, the control panel closes. */
     private void backFromMenu() {
-        if (inputMenu.isShowing() || shortcutPanel.isShowing() || positionPanel.isShowing()) backToPanel(); else dismissMenus();
+        if (subMenuShowing()) backToPanel(); else dismissMenus();
     }
 
     void backToPanel() {
         inputMenu.hide();
         shortcutPanel.hide();
         positionPanel.hide();
+        ratioPanel.hide();
+        scalingPanel.hide();
+        presetPanel.hide();
         menu.show();
     }
 
@@ -708,6 +821,9 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         inputMenu.hide();
         shortcutPanel.hide();
         positionPanel.hide();
+        ratioPanel.hide();
+        scalingPanel.hide();
+        presetPanel.hide();
     }
 
     void toggleMenus(String source) {
@@ -732,11 +848,25 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         inputMenu.show();
     }
 
+    void openRatioPanel() { cancelInput(); menu.hide(); ratioPanel.show(); }
+    void openScalingPanel() { cancelInput(); menu.hide(); scalingPanel.show(); }
+    void openPresetPanel() { cancelInput(); menu.hide(); presetPanel.show(); }
+
+    /** Remembers a successful hosted-app launch (most recent first, no duplicates, 20 max). Never on failure. */
+    private void recordRecent() {
+        java.util.List<String> l = AppLists.parse(Prefs.safeString(prefs, "g.recent"));
+        AppLists.pushRecent(l, component);
+        prefs.edit().putString("g.recent", AppLists.serialize(l)).apply();
+    }
+
     void openShortcutPanel() {
         cancelInput();
         menu.hide();
         inputMenu.hide();
         positionPanel.hide();
+        ratioPanel.hide();
+        scalingPanel.hide();
+        presetPanel.hide();
         shortcutPanel.show();
     }
 
