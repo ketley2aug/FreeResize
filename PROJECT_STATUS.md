@@ -1,32 +1,36 @@
-# FreeSize - Project status (v1.3)
+# FreeSize - Project status (v1.4)
+
+## Baselines
+v1.3 (hardware-tested, functionally accepted) is preserved in `outputs/baseline/` (APK + source). v1.0-v1.2 baselines are there too.
 
 ## Architecture
-- Screens: `MainActivity` (app library), `SettingsActivity` (global), `HostActivity` (black stage + SurfaceView hosting the app on a Shizuku virtual display). All extend `BaseActivity` (shortcut-learning hooks only active during a Learn/Test session).
-- Host panels (`Overlay` subclasses): `ControlPanel`, `InputMenu`, `ShortcutPanel` (wraps `ShortcutSettings`, also used in `SettingsActivity`). Dialogs: `Ui.dialog`.
-- Design system: `Ui` (+ vector icons, `styles.xml`).
-- Input: `InputRouter` + `GestureEngine`, `SwipeAnimator`, `DupFilter` (v1.2, unchanged); new `HotspotGesture`, `Shortcuts` (global settings/matching), `ShortcutLearn`, `Prefs` (migration, defaults), `InputConfig` (per app).
-- `ResizeService` (Shizuku user service), `Diag`, `LogExport`.
+- Screens: `MainActivity` (library), `SettingsActivity` (global), `HostActivity` (black stage + SurfaceView showing the hosted app on a Shizuku virtual display). All extend `BaseActivity` (shortcut-learn hooks + Immersive Mode).
+- Panels (`Overlay`: centred glass, fixed header + scrolling body): `ControlPanel`, `PositionPanel`, `InputMenu`, `ShortcutPanel` (wraps `ShortcutSettings`, also used by Settings).
+- Design system: `Ui` (all sizes, colours, buttons, switch, `Slider`, `SliderRow`, dialogs), `AppIcons` (circular icons).
+- Geometry: `Sizing` (window size), `Position` (placement, pure), `HotspotGesture` (pure). Position = fractions of free space saved per app (`<component>/px`, `/py`).
+- Input (unchanged since v1.2/v1.3): `InputRouter`, `GestureEngine`, `SwipeAnimator`, `DupFilter`, `InputConfig`. `ResizeService`/AIDL and `Diag` unchanged.
 
 ## Status by category
-**Implemented and compiled (APK built, signed, certificate identical to v1.2):** everything in CHANGELOG 1.3.
-**Software-tested (`tools/test.sh`, all pass):** v1.2 gesture/swipe/duplicate tests; hotspot geometry and state machine (hover cannot fire, jitter tolerance, short click replay, move cancel, firing swallows release, all four corners with insets); black-area detection used by the fullscreen warning; per-app vs global preference key classification used by the migration.
-**Not unit-tested (Android glue):** the migration's actual writes, Back handling, shortcut learn/match, hotspot buffering/replay inside HostActivity, all UI.
-**Hardware-unverified: ALL v1.3 behaviour**, including remote-button learning and interception, hotspot, Back change, migration, warning, and every screen. No device or emulator was available; no screenshots exist and none are claimed.
+**Implemented and compiled** (APK built, signed with the v1.2/v1.3 certificate, package `com.freesize.app`, versionCode 5): everything in CHANGELOG 1.4.
+**Software-tested (`tools/test.sh`, all pass):** v1.2/v1.3 gesture, swipe, duplicate-filter and hotspot tests; new `PositionTest`: preset origins for all 12 ratios x sizes 30-100% x 9 presets always inside the display, clamping of out-of-range values, fullscreen 16:9 fills 1920x1080, fully occupied axes ignore position, saved position restores after shrinking from 100%, smaller area after an inset change stays valid, coordinate round-trip window<->screen for 2000 random geometries, edges outside the window, preview-picker maths, size-only reset key selection (only `/percent` keys), key classification, no new prefs migration.
+**Compiled but not unit-tested (Android glue):** all views and layouts, slider/switch drawing, library grid, icon rendering, panels, Immersive Mode, applying margins, preference writes, dialogs.
+**Hardware-unverified: everything new in v1.4.** No device or emulator was available in the build environment, so **no screenshots exist** and none are claimed; layout sizes (e.g. the main panel at about 445 dp tall, about 62% of 720 dp) are calculated, not observed.
 **Blocked / limited:**
-- Remote button: FreeSize only sees keys Android delivers to it. If the firmware consumes the button or routes it to another display, it cannot be intercepted. "Test" detects this and captures focus state into the log. The corner hotspot and black-area long-press are independent of it.
-- Physical Home/Back reach FreeSize only while display 0 has focus (Own focus ON). Not a cross-display guarantee.
-- The attached v1.2 logs contain motion and focus lines but no key events, so they do not reveal which remote button is unused; learning must be done on the device.
-- Hotspot: short clicks in the corner are delayed by up to the hold time (replayed after release).
-- Hold-then-move in Touch profile cancels the app's long-press (v1.2 behaviour, accepted).
+- Android/VITURE firmware may still draw its grey navigation strip; Immersive Mode uses only the supported WindowInsets APIs.
+- Library hover depends on the remote delivering hover events; if it does not, hover cannot highlight (D-pad focus and press feedback still work). Diagnostics log `LIB hover enter/exit` to check.
+- Accepted and untouched: physical Home after clicking inside an app, unused remote button, no Back long-press.
+- Corner hotspot: short clicks in the corner are delayed by up to the hold time (unchanged).
 
-## Known issues
-- Gradle build never run (manual script is the verified path).
-- Layouts reviewed by reading code only; very small screens (<360 dp) not checked; panel scrolls if taller than the display.
-- No intermediate stabilisation APK: Phase 1 logic was tested as pure classes, then built together with the UI.
+## Notes / decisions
+- Immersive Mode OFF keeps the validated v1.3 host behaviour (host already asked for hidden bars with swipe-to-reveal); ON adds edge-to-edge layout, cutout short-edge mode and also applies to the library and settings. If you wanted OFF to mean fully visible bars in the host, say so.
+- With immersive ON and a system bar temporarily showing, the content area shrinks by that bar; window size and position recalculate (no loop: bars are only re-hidden on focus gain).
+- Window size/ratio changes recompute position from the saved fraction; the saved fraction is never overwritten by clamping.
+- Panels are centred and never dim or resize the hosted app.
+- Changes to previously validated files: none in the input engine, hotspot logic, `ResizeService`, AIDL or `Diag`. `HostActivity` changed only for layout geometry (margins), positioning, insets, diagnostics and panel navigation; virtual display creation/resizing code is untouched.
+- Gradle build has never been run; the manual `tools/build.sh` is the only verified path.
 
 ## Build / test / signing
-- `KEYSTORE=/path/freesize-debug.keystore WORK=/some/dir tools/build.sh` (needs JDK, aapt2, aidl, dalvik-exchange, zipalign, apksigner, python3, git, curl). `ANDROID_JAR=... tools/test.sh` for tests.
-- Signing key `freesize-debug.keystore` (alias debug, password android), SHA-256 65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6. Must be reused for updates.
+`KEYSTORE=/path/freesize-debug.keystore WORK=/some/dir tools/build.sh` and `ANDROID_JAR=... tools/test.sh`. Keep the keystore private (alias debug, password android; SHA-256 65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6).
 
 ## Next
-Milestone D (immersive fullscreen, window positioning) after v1.3 hardware results.
+Wait for v1.4 hardware results. Milestone E (personalisation) and F (optimisation) are not started.

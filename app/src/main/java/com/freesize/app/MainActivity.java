@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -13,14 +14,12 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.widget.AdapterView;
-import android.widget.BaseAdapter;
 import android.widget.EditText;
-import android.widget.GridView;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,24 +31,31 @@ import java.util.Locale;
 
 import rikka.shizuku.Shizuku;
 
-/** App library: grid of installed apps, search, and entry to global settings. */
+/**
+ * App library: a compact, centred glass panel (target 11 columns x 5 rows on a 1920x1080 display) on a pure black
+ * stage. Every app is its own clickable, focusable cell, so hover, pressed and D-pad focus states are per icon
+ * (the v1.3 GridView only highlighted its first item and never delivered hover).
+ */
 public class MainActivity extends BaseActivity {
     private static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
+    private static final int TARGET_COLS = 11, TARGET_ROWS = 5;
 
     private static final class App {
         String label, lower, component;
-        Drawable icon;
+        Bitmap icon;      // rendered once on the loader thread and reused
+        View cell;        // created once, re-parented on filter / resize
     }
 
     private final List<App> all = new ArrayList<>();
     private final List<App> shown = new ArrayList<>();
-    private final AppAdapter adapter = new AppAdapter();
 
-    private LinearLayout banner;
+    private FrameLayout root;
+    private LinearLayout panel, banner, gridBox;
+    private ScrollView scroll;
     private TextView bannerText;
     private View bannerButton;
     private EditText search;
-    private GridView grid;
+    private int cols = -1, cellW, cellH, iconPx, panelW, panelH;
 
     private final Shizuku.OnBinderReceivedListener binderReceived = new Shizuku.OnBinderReceivedListener() {
         @Override public void onBinderReceived() { refreshStatus(); }
@@ -69,22 +75,29 @@ public class MainActivity extends BaseActivity {
         Shortcuts.load(this);
         getWindow().setNavigationBarColor(Ui.BG);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(i.left + Ui.dp(MainActivity.this, 24), i.top + Ui.dp(MainActivity.this, 16),
-                        i.right + Ui.dp(MainActivity.this, 24), i.bottom);
+                v.setPadding(i.left, i.top, i.right, i.bottom);
                 return insets;
             }
         });
 
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(Ui.glass(this, Ui.R_PANEL));
+        int pad = Ui.dp(this, Ui.PAD_PANEL);
+        panel.setPadding(pad, pad, pad, Ui.dp(this, 6));
+        panel.setClipToOutline(true);
+
+        // ---- header: title, search, settings (all inside the centred panel) ----
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand = Ui.text(this, Ui.T_TITLE, Ui.TEXT, true);
         brand.setText("FreeSize");
+        brand.setPadding(Ui.dp(this, 4), 0, 0, 0);
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1f));
         search = new EditText(this);
         search.setHint("Search apps");
@@ -93,64 +106,72 @@ public class MainActivity extends BaseActivity {
         search.setTextSize(Ui.T_BODY);
         search.setSingleLine();
         search.setCompoundDrawablesRelativeWithIntrinsicBounds(tinted(R.drawable.ic_search), null, null, null);
-        search.setCompoundDrawablePadding(Ui.dp(this, 10));
-        search.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 18), 0);
-        search.setBackground(Ui.control(this, 28, false, 0x1CFFFFFF));
+        search.setCompoundDrawablePadding(Ui.dp(this, 8));
+        search.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        search.setBackground(Ui.control(this, Ui.H_BUTTON / 2, false, Ui.FILL));
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) { filter(); }
         });
-        top.addView(search, new LinearLayout.LayoutParams(Ui.dp(this, 320), Ui.dp(this, 56)));
+        top.addView(search, new LinearLayout.LayoutParams(Ui.dp(this, 260), Ui.dp(this, Ui.H_BUTTON)));
         View settings = Ui.iconButton(this, R.drawable.ic_settings);
+        settings.setContentDescription("Settings");
         settings.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
         });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56));
-        slp.leftMargin = Ui.dp(this, 12);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, Ui.H_BUTTON), Ui.dp(this, Ui.H_BUTTON));
+        slp.leftMargin = Ui.dp(this, 8);
         top.addView(settings, slp);
-        root.addView(top, Ui.fill());
+        panel.addView(top, Ui.fill());
 
-        // Shizuku problems stay visible and actionable, but only when there is a problem.
+        // ---- Shizuku problem banner (slim, only when there is a problem) ----
         banner = new LinearLayout(this);
-        banner.setOrientation(LinearLayout.VERTICAL);
-        banner.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
-        banner.setBackground(Ui.glass(this, Ui.R_PANEL));
-        bannerText = Ui.body(this, "");
-        banner.addView(bannerText);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        banner.setBackground(Ui.card(this));
+        bannerText = Ui.note(this, "");
+        bannerText.setTextSize(Ui.T_SMALL);
+        bannerText.setTextColor(Ui.TEXT);
+        banner.addView(bannerText, new LinearLayout.LayoutParams(0, -2, 1f));
         bannerButton = Ui.button(this, "", 0, false);
-        LinearLayout.LayoutParams blp = Ui.fill();
-        blp.topMargin = Ui.dp(this, 12);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+        blp.leftMargin = Ui.dp(this, 10);
         banner.addView(bannerButton, blp);
         LinearLayout.LayoutParams bnlp = Ui.fill();
-        bnlp.topMargin = Ui.dp(this, 16);
-        root.addView(banner, bnlp);
+        bnlp.topMargin = Ui.dp(this, 8);
+        panel.addView(banner, bnlp);
 
-        grid = new GridView(this);
-        grid.setAdapter(adapter);
-        grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
-        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setVerticalSpacing(Ui.dp(this, 10));
-        grid.setClipToPadding(false);
-        grid.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 24));
-        grid.setVerticalScrollBarEnabled(false);
-        grid.setNumColumns(4);
-        grid.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override public void onItemClick(AdapterView<?> p, View v, int position, long id) { open(shown.get(position)); }
-        });
-        grid.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
-            @Override public boolean onItemLongClick(AdapterView<?> p, View v, int position, long id) {
-                menuFor(shown.get(position));
-                return true;
-            }
-        });
-        grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        // ---- grid ----
+        scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        gridBox = new LinearLayout(this);
+        gridBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(gridBox, new FrameLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        glp.topMargin = Ui.dp(this, 6);
+        panel.addView(scroll, glp);
+
+        root.addView(panel, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        // Centred panel at ~84% of the available display in both directions; recomputed on any size change.
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                int cols = Math.max(3, (int) ((r - l) / (getResources().getDisplayMetrics().density * 150)));
-                if (grid.getNumColumns() != cols) grid.setNumColumns(cols);
+                int aw = r - l - root.getPaddingLeft() - root.getPaddingRight();
+                int ah = b - t - root.getPaddingTop() - root.getPaddingBottom();
+                if (aw <= 0 || ah <= 0) return;
+                int pw = Math.round(aw * 0.84f), ph = Math.round(ah * 0.84f);
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+                if (lp.width != pw || lp.height != ph) {
+                    lp.width = pw;
+                    lp.height = ph;
+                    panelW = pw;
+                    panelH = ph;
+                    panel.setLayoutParams(lp);
+                    panel.post(new Runnable() { @Override public void run() { buildGrid(true); } });
+                }
             }
         });
-        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
 
         Shizuku.addBinderReceivedListenerSticky(binderReceived);
@@ -164,7 +185,7 @@ public class MainActivity extends BaseActivity {
     private Drawable tinted(int res) {
         Drawable d = getDrawable(res).mutate();
         d.setTint(Ui.TEXT2);
-        int s = Ui.dp(this, 24);
+        int s = Ui.dp(this, Ui.ICON);
         d.setBounds(0, 0, s, s);
         return d;
     }
@@ -248,6 +269,7 @@ public class MainActivity extends BaseActivity {
     }
 
     private void loadApps() {
+        final int px = Math.min(128, Math.max(72, Ui.dp(this, 54)));
         new Thread(new Runnable() {
             @Override public void run() {
                 PackageManager pm = getPackageManager();
@@ -260,7 +282,7 @@ public class MainActivity extends BaseActivity {
                     app.label = info.loadLabel(pm).toString();
                     app.lower = app.label.toLowerCase(Locale.getDefault());
                     app.component = new ComponentName(pkg, info.activityInfo.name).flattenToString();
-                    app.icon = info.loadIcon(pm); // loaded once; reused while scrolling
+                    app.icon = AppIcons.circle(info.loadIcon(pm), px); // rendered once, reused while scrolling
                     found.add(app);
                 }
                 Collections.sort(found, new Comparator<App>() {
@@ -281,37 +303,82 @@ public class MainActivity extends BaseActivity {
         String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
         shown.clear();
         for (App app : all) if (app.lower.contains(q)) shown.add(app);
-        adapter.notifyDataSetChanged();
+        buildGrid(false);
     }
 
-    private final class AppAdapter extends BaseAdapter {
-        @Override public int getCount() { return shown.size(); }
-        @Override public Object getItem(int p) { return shown.get(p); }
-        @Override public long getItemId(int p) { return p; }
-
-        @Override public View getView(int position, View reuse, ViewGroup parent) {
-            LinearLayout item = (LinearLayout) reuse;
-            if (item == null) {
-                item = new LinearLayout(MainActivity.this);
-                item.setOrientation(LinearLayout.VERTICAL);
-                item.setGravity(Gravity.CENTER_HORIZONTAL);
-                item.setPadding(Ui.dp(MainActivity.this, 8), Ui.dp(MainActivity.this, 14),
-                        Ui.dp(MainActivity.this, 8), Ui.dp(MainActivity.this, 12));
-                item.setBackground(Ui.control(MainActivity.this, Ui.R_TILE, false, 0));
-                ImageView icon = new ImageView(MainActivity.this);
-                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(MainActivity.this, 84), Ui.dp(MainActivity.this, 84)));
-                TextView label = Ui.text(MainActivity.this, 16, Ui.TEXT, false);
-                label.setGravity(Gravity.CENTER);
-                label.setMaxLines(2);
-                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                label.setPadding(0, Ui.dp(MainActivity.this, 10), 0, 0);
-                item.addView(label, new LinearLayout.LayoutParams(-1, -2));
+    /** Lays the cells out in rows. Cells are built once per app and only re-parented afterwards. */
+    private void buildGrid(boolean sizeChanged) {
+        if (panelW <= 0 || panelH <= 0) return;
+        float d = getResources().getDisplayMetrics().density;
+        int gridW = panelW - 2 * Ui.dp(this, Ui.PAD_PANEL);
+        int newCols = Math.max(4, Math.min(TARGET_COLS, (int) (gridW / (86 * d))));
+        int headerH = Ui.dp(this, Ui.H_BUTTON) + Ui.dp(this, 2 * Ui.PAD_PANEL) + Ui.dp(this, 12);
+        int gridH = Math.max(Ui.dp(this, 200), panelH - headerH);
+        int newH = Math.max(Ui.dp(this, 84), Math.min(Ui.dp(this, 128), gridH / TARGET_ROWS));
+        int newW = gridW / newCols;
+        int newIcon = Math.min(Math.min(Math.round(newW * 0.56f), Math.round(newH * 0.52f)), Ui.dp(this, 60));
+        boolean relayout = sizeChanged || newCols != cols || newH != cellH || newW != cellW;
+        cols = newCols;
+        cellW = newW;
+        cellH = newH;
+        iconPx = newIcon;
+        if (relayout) for (App a : all) a.cell = null; // rebuild cells at the new size
+        gridBox.removeAllViews();
+        LinearLayout row = null;
+        for (int i = 0; i < shown.size(); i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(this);
+                gridBox.addView(row, new LinearLayout.LayoutParams(-1, cellH));
             }
-            App app = shown.get(position);
-            ((ImageView) item.getChildAt(0)).setImageDrawable(app.icon);
-            ((TextView) item.getChildAt(1)).setText(app.label);
-            return item;
+            App app = shown.get(i);
+            if (app.cell == null) app.cell = makeCell(app);
+            if (app.cell.getParent() instanceof LinearLayout) ((LinearLayout) app.cell.getParent()).removeView(app.cell);
+            row.addView(app.cell, new LinearLayout.LayoutParams(0, cellH, 1f));
         }
+        if (row != null) for (int k = shown.size() % cols; k != 0 && k < cols; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, cellH, 1f));
+        scroll.scrollTo(0, 0);
+    }
+
+    private View makeCell(final App app) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_HORIZONTAL);
+        item.setPadding(Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 3));
+        item.setBackground(Ui.control(this, Ui.R_TILE, false, 0)); // transparent idle; subtle hover; white focus ring
+        item.setFocusable(true);
+        item.setClickable(true);
+        item.setLongClickable(true);
+        ImageView icon = new ImageView(this);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImageBitmap(app.icon);
+        item.addView(icon, new LinearLayout.LayoutParams(iconPx, iconPx));
+        TextView label = Ui.text(this, Ui.T_SMALL, Ui.TEXT, false);
+        label.setText(app.label);
+        label.setGravity(Gravity.CENTER_HORIZONTAL);
+        label.setMaxLines(2);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setPadding(0, Ui.dp(this, 5), 0, 0);
+        item.addView(label, new LinearLayout.LayoutParams(-1, -2));
+        item.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { open(app); }
+        });
+        // Troubleshooting only: logs enter/exit when diagnostics are on (never positions of anything typed).
+        item.setOnHoverListener(new View.OnHoverListener() {
+            @Override public boolean onHover(View v, android.view.MotionEvent e) {
+                if (Diag.enabled) {
+                    int a = e.getActionMasked();
+                    if (a == android.view.MotionEvent.ACTION_HOVER_ENTER) Diag.add("LIB  hover enter " + app.label);
+                    else if (a == android.view.MotionEvent.ACTION_HOVER_EXIT) Diag.add("LIB  hover exit " + app.label);
+                }
+                return false; // let the view apply its own hovered state
+            }
+        });
+        item.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                menuFor(app);
+                return true;
+            }
+        });
+        return item;
     }
 }

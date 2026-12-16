@@ -1,22 +1,25 @@
 package com.freesize.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.os.Handler;
-import android.os.Looper;
+import android.graphics.drawable.BitmapDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Main floating control panel: window size, aspect ratio, scaling, settings entries, app actions. */
+/**
+ * Main floating control panel. Everything fits on one compact panel without scrolling on the target 1920x1080
+ * display: header, window size, three aspect-ratio rows, text/icon scaling, position / input / shortcuts, and
+ * the four application actions.
+ */
 final class ControlPanel extends Overlay {
     // Exact grouping and order requested; 0:0 = Standard Screen (shape of the display).
     private static final String[] GROUPS = {"General", "Portrait", "Landscape"};
@@ -26,9 +29,9 @@ final class ControlPanel extends Overlay {
             {{21, 9}, {18, 9}, {16, 9}, {3, 2}, {4, 3}}};
 
     private final HostActivity host;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final TextView subtitle, sizeValue;
-    private final SeekBar slider;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final TextView subtitle;
+    private final Ui.SliderRow size;
     private final Ui.Toggle scaleToggle;
     private final List<Tile> tiles = new ArrayList<>();
     private int pendingPct;
@@ -39,134 +42,134 @@ final class ControlPanel extends Overlay {
     };
 
     ControlPanel(final HostActivity host) {
-        super(host, 600);
+        super(host, 560);
         this.host = host;
         Context c = host;
 
-        LinearLayout header = new LinearLayout(c);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        // ---- header: app icon, name, "75% · 16:9 · Center", close panel ----
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         ImageView appIcon = new ImageView(c);
-        if (host.appIcon() != null) appIcon.setImageDrawable(host.appIcon());
-        header.addView(appIcon, new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)));
+        if (host.appIcon() != null) {
+            int px = Ui.dp(c, 34);
+            appIcon.setImageDrawable(new BitmapDrawable(c.getResources(), AppIcons.circle(host.appIcon(), px * 2)));
+        }
+        row.addView(appIcon, new LinearLayout.LayoutParams(Ui.dp(c, 34), Ui.dp(c, 34)));
         LinearLayout titles = new LinearLayout(c);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPadding(Ui.dp(c, 14), 0, 0, 0);
-        TextView name = Ui.text(c, Ui.T_HEAD, Ui.TEXT, true);
-        name.setText(host.appLabel());
+        titles.setPadding(Ui.dp(c, 10), 0, 0, 0);
+        TextView name = Ui.title(c, host.appLabel());
         name.setSingleLine();
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        subtitle = Ui.text(c, Ui.T_SMALL, Ui.TEXT2, false);
-        subtitle.setPadding(0, Ui.dp(c, 4), 0, 0);
+        subtitle = Ui.note(c, "");
+        subtitle.setPadding(0, Ui.dp(c, 2), 0, 0);
         titles.addView(name);
         titles.addView(subtitle);
-        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
         View close = Ui.iconButton(c, R.drawable.ic_close);
+        close.setContentDescription("Close panel");
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); }
         });
-        header.addView(close);
-        content.addView(header, Ui.fill());
+        row.addView(close);
+        header.addView(row, Ui.fill());
 
-        content.addView(Ui.section(c, "Window size"));
-        LinearLayout sizeRow = new LinearLayout(c);
-        sizeRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView sizeLabel = Ui.body(c, "Size");
-        sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(0, -2, 1f));
-        sizeValue = Ui.text(c, Ui.T_BODY, Ui.ACCENT, true);
-        sizeRow.addView(sizeValue);
-        sizeRow.setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0);
-        content.addView(sizeRow, Ui.fill());
-        slider = Ui.slider(c);
-        slider.setMax(Sizing.MAX_PERCENT - Sizing.MIN_PERCENT);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                pendingPct = progress + Sizing.MIN_PERCENT;
-                sizeValue.setText(pendingPct + "%");
+        // ---- window size ----
+        size = new Ui.SliderRow(c, "Window size", Sizing.MIN_PERCENT, Sizing.MAX_PERCENT).unit("%");
+        size.listen(new Ui.Slider.Listener() {
+            @Override public void onChange(int v, boolean fromUser) {
+                pendingPct = v;
                 handler.removeCallbacks(apply);
                 handler.postDelayed(apply, 250); // keyboard / D-pad steps apply after a short pause
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
+            @Override public void onStop(int v) {
                 handler.removeCallbacks(apply);
-                pendingPct = bar.getProgress() + Sizing.MIN_PERCENT;
+                pendingPct = v;
                 apply.run();
             }
         });
-        content.addView(slider, Ui.fill());
+        content.addView(size, Ui.fill());
 
-        content.addView(Ui.section(c, "Aspect ratio"));
+        // ---- aspect ratio: one compact row per group ----
         for (int g = 0; g < GROUPS.length; g++) {
+            LinearLayout line = new LinearLayout(c);
+            line.setGravity(Gravity.CENTER_VERTICAL);
             TextView gl = Ui.note(c, GROUPS[g]);
-            gl.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), 0, Ui.dp(c, 6));
-            content.addView(gl);
-            LinearLayout row = new LinearLayout(c);
-            for (int i = 0; i < 5; i++) {
-                if (i < RATIOS[g].length) {
-                    final int rw = RATIOS[g][i][0], rh = RATIOS[g][i][1];
-                    Tile t = new Tile(c, rw, rh);
-                    t.setOnClickListener(new View.OnClickListener() {
-                        @Override public void onClick(View v) {
-                            host.requestWindow(rw, rh, host.percent(), host.scaleContent());
-                        }
-                    });
-                    tiles.add(t);
-                    row.addView(t, Ui.weight(c, 1f, 3));
-                } else {
-                    row.addView(new View(c), Ui.weight(c, 1f, 3));
-                }
+            line.addView(gl, new LinearLayout.LayoutParams(Ui.dp(c, 62), -2));
+            LinearLayout tilesRow = new LinearLayout(c);
+            int slots = 0;
+            for (int i = 0; i < RATIOS[g].length; i++) {
+                final int rw = RATIOS[g][i][0], rh = RATIOS[g][i][1];
+                Tile t = new Tile(c, rw, rh);
+                t.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        host.requestWindow(rw, rh, host.percent(), host.scaleContent());
+                    }
+                });
+                tiles.add(t);
+                float wgt = rw == 0 ? 2f : 1f; // "Standard Screen" gets two slots
+                tilesRow.addView(t, tileLp(c, wgt));
+                slots += (int) wgt;
             }
-            content.addView(row, Ui.fill());
+            if (slots < 5) tilesRow.addView(new View(c), tileLp(c, 5 - slots));
+            line.addView(tilesRow, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams lp = Ui.fill();
+            lp.topMargin = Ui.dp(c, 4);
+            content.addView(line, lp);
         }
 
-        content.addView(Ui.section(c, "Text and icons"));
-        scaleToggle = new Ui.Toggle(c, "Scale with window", "Smaller windows show proportionally smaller text and icons.");
+        // ---- text and icons ----
+        scaleToggle = new Ui.Toggle(c, "Scale text and icons", "Smaller windows show proportionally smaller text.");
         scaleToggle.setListener(new Ui.Toggle.OnChange() {
             @Override public void onChange(boolean on) {
                 host.requestWindow(host.ratioW(), host.ratioH(), host.percent(), on);
             }
         });
-        content.addView(scaleToggle, Ui.fill());
+        LinearLayout.LayoutParams tlp = Ui.fill();
+        tlp.topMargin = Ui.dp(c, 8);
+        content.addView(scaleToggle, tlp);
 
-        content.addView(Ui.section(c, "Settings"));
+        // ---- position / input / shortcuts ----
         LinearLayout settings = new LinearLayout(c);
-        View input = Ui.button(c, "Input settings", R.drawable.ic_tune, false);
-        input.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { host.openInputMenu(); }
-        });
-        View shortcuts = Ui.button(c, "Menu shortcuts", R.drawable.ic_remote, false);
-        shortcuts.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { host.openShortcutPanel(); }
-        });
-        settings.addView(input, Ui.weight(c, 1f, 4));
-        settings.addView(shortcuts, Ui.weight(c, 1f, 4));
-        content.addView(settings, Ui.fill());
+        settings.addView(button(c, "Window position", R.drawable.ic_position, false, new Runnable() {
+            @Override public void run() { host.openPositionPanel(); } }), Ui.weight(c, 1f, 3));
+        settings.addView(button(c, "Input settings", R.drawable.ic_tune, false, new Runnable() {
+            @Override public void run() { host.openInputMenu(); } }), Ui.weight(c, 1f, 3));
+        settings.addView(button(c, "Menu shortcuts", R.drawable.ic_remote, false, new Runnable() {
+            @Override public void run() { host.openShortcutPanel(); } }), Ui.weight(c, 1f, 3));
+        LinearLayout.LayoutParams slp = Ui.fill();
+        slp.topMargin = Ui.dp(c, 8);
+        content.addView(settings, slp);
 
-        content.addView(Ui.section(c, "Application"));
-        LinearLayout a1 = new LinearLayout(c), a2 = new LinearLayout(c);
-        View back = Ui.button(c, "Back", R.drawable.ic_back, false);
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); host.sendBack(); }
+        // ---- application actions ----
+        LinearLayout actions = new LinearLayout(c);
+        actions.addView(button(c, "Back", R.drawable.ic_back, false, new Runnable() {
+            @Override public void run() { hide(); host.sendBack(); } }), Ui.weight(c, 1f, 3));
+        actions.addView(button(c, "Home", R.drawable.ic_home, false, new Runnable() {
+            @Override public void run() { hide(); host.goHome(); } }), Ui.weight(c, 1f, 3));
+        actions.addView(button(c, "Restart", R.drawable.ic_restart, false, new Runnable() {
+            @Override public void run() { hide(); host.restartApp(); } }), Ui.weight(c, 1f, 3));
+        View closeApp = button(c, "Close App", R.drawable.ic_power, true, new Runnable() {
+            @Override public void run() { host.finish(); } });
+        closeApp.setContentDescription("Close the current app and return to the FreeSize library");
+        actions.addView(closeApp, Ui.weight(c, 1f, 3));
+        LinearLayout.LayoutParams alp = Ui.fill();
+        alp.topMargin = Ui.dp(c, 6);
+        content.addView(actions, alp);
+    }
+
+    private static LinearLayout.LayoutParams tileLp(Context c, float weight) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(c, Ui.H_TILE), weight);
+        lp.setMargins(Ui.dp(c, 2), 0, Ui.dp(c, 2), 0);
+        return lp;
+    }
+
+    private static View button(Context c, String label, int icon, boolean danger, final Runnable r) {
+        View b = Ui.button(c, label, icon, danger);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { r.run(); }
         });
-        View home = Ui.button(c, "Home", R.drawable.ic_home, false);
-        home.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); host.goHome(); }
-        });
-        View restart = Ui.button(c, "Restart app", R.drawable.ic_restart, false);
-        restart.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); host.restartApp(); }
-        });
-        View exit = Ui.button(c, "Exit", R.drawable.ic_power, true);
-        exit.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { host.finish(); }
-        });
-        a1.addView(back, Ui.weight(c, 1f, 4));
-        a1.addView(home, Ui.weight(c, 1f, 4));
-        a2.addView(restart, Ui.weight(c, 1f, 4));
-        a2.addView(exit, Ui.weight(c, 1f, 4));
-        content.addView(a1, Ui.fill());
-        Ui.gap(content, 8);
-        content.addView(a2, Ui.fill());
+        return b;
     }
 
     @Override protected void onShow() { refresh(); }
@@ -175,16 +178,15 @@ final class ControlPanel extends Overlay {
 
     void refresh() {
         int p = host.percent();
-        slider.setProgress(p - Sizing.MIN_PERCENT);
-        sizeValue.setText(p + "%");
-        subtitle.setText(p + "% · " + ratioName(host.ratioW(), host.ratioH()));
+        size.setValue(p);
+        subtitle.setText(p + "% · " + ratioName(host.ratioW(), host.ratioH()) + " · " + host.positionName());
         for (Tile t : tiles) t.setSelected(t.rw == host.ratioW() && t.rh == host.ratioH());
         scaleToggle.set(host.scaleContent());
         float aspect = host.displayAspect();
         for (Tile t : tiles) if (t.rw == 0) t.shape.setAspect(aspect);
     }
 
-    /** One aspect option: proportional miniature + label. */
+    /** One aspect option: proportional miniature above its label. */
     private static final class Tile extends LinearLayout {
         final int rw, rh;
         final Shape shape;
@@ -194,18 +196,18 @@ final class ControlPanel extends Overlay {
             this.rw = rw;
             this.rh = rh;
             setOrientation(VERTICAL);
-            setGravity(Gravity.CENTER_HORIZONTAL);
-            setPadding(Ui.dp(c, 4), Ui.dp(c, 10), Ui.dp(c, 4), Ui.dp(c, 8));
-            setMinimumHeight(Ui.dp(c, 96));
-            setBackground(Ui.control(c, Ui.R_CONTROL, false, 0x14FFFFFF));
+            setGravity(Gravity.CENTER);
+            setPadding(Ui.dp(c, 2), Ui.dp(c, 5), Ui.dp(c, 2), Ui.dp(c, 4));
+            setBackground(Ui.control(c, Ui.R_TILE, false, Ui.FILL));
             setFocusable(true);
             setClickable(true);
             shape = new Shape(c, rw == 0 ? 1.78f : (float) rw / rh);
-            addView(shape, new LayoutParams(Ui.dp(c, 52), Ui.dp(c, 52)));
+            addView(shape, new LayoutParams(-1, Ui.dp(c, 24)));
             TextView label = Ui.text(c, Ui.T_SMALL, Ui.TEXT, true);
             label.setText(rw == 0 ? "Standard Screen" : rw + ":" + rh);
+            label.setSingleLine();
             label.setGravity(Gravity.CENTER);
-            label.setPadding(0, Ui.dp(c, 6), 0, 0);
+            label.setPadding(0, Ui.dp(c, 3), 0, 0);
             addView(label, new LayoutParams(-1, -2));
         }
 
@@ -224,13 +226,12 @@ final class ControlPanel extends Overlay {
             void setAspect(float a) { aspect = a; invalidate(); }
 
             @Override protected void onDraw(Canvas canvas) {
-                float box = Math.min(getWidth(), getHeight()) * 0.92f;
+                float box = getHeight();
                 float w = aspect >= 1 ? box : box * aspect, h = aspect >= 1 ? box / aspect : box;
-                float cx = getWidth() / 2f, cy = getHeight() / 2f;
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, rad = 3 * getResources().getDisplayMetrics().density;
                 r.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
-                paint.setColor(Tile.this.isSelected() ? Ui.ACCENT : 0xFFB9BFCA);
-                canvas.drawRoundRect(r, 4 * getResources().getDisplayMetrics().density,
-                        4 * getResources().getDisplayMetrics().density, paint);
+                paint.setColor(Tile.this.isSelected() ? Ui.ACCENT : 0xFFB4BAC6);
+                canvas.drawRoundRect(r, rad, rad, paint);
             }
         }
     }

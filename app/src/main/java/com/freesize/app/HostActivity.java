@@ -45,6 +45,9 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     private SurfaceView surfaceView;
     private ControlPanel menu;
     private ShortcutPanel shortcutPanel;
+    private PositionPanel positionPanel;
+    private float posX = Position.CENTER, posY = Position.CENTER;
+    private String lastInsets = "";
     private String appLabel;
     private Drawable appIcon;
     private SharedPreferences prefs;
@@ -114,6 +117,8 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         ratioW = prefs.getInt(component + "/w", Prefs.DEFAULT_RATIO_W);
         ratioH = prefs.getInt(component + "/h", Prefs.DEFAULT_RATIO_H);
         percent = prefs.getInt(component + "/percent", Prefs.DEFAULT_PERCENT);
+        posX = Prefs.getPos(prefs, component, true);
+        posY = Prefs.getPos(prefs, component, false);
         try {
             ActivityInfo ai = getPackageManager().getActivityInfo(
                     ComponentName.unflattenFromString(component), 0);
@@ -149,7 +154,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 return true;
             }
         });
-        stage.addView(surfaceView, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        stage.addView(surfaceView, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
 
         // Touches on the window are consumed above, so this only fires on the black area.
         stage.setOnLongClickListener(new View.OnLongClickListener() {
@@ -166,13 +171,26 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         stage.addView(inputMenu.view, new FrameLayout.LayoutParams(-1, -1));
         shortcutPanel = new ShortcutPanel(this);
         stage.addView(shortcutPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        positionPanel = new PositionPanel(this);
+        stage.addView(positionPanel.view, new FrameLayout.LayoutParams(-1, -1));
 
-        // Keep the window clear of the camera cutout.
+        // Content area = display minus camera cutout, and (Immersive Mode) minus any system bar that is showing.
         stage.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                boolean imm = BaseActivity.immersive(HostActivity.this);
                 Insets cut = insets.getInsets(WindowInsets.Type.displayCutout());
-                v.setPadding(cut.left, cut.top, cut.right, cut.bottom);
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                Insets use = imm ? insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()) : cut;
+                v.setPadding(use.left, use.top, use.right, use.bottom);
+                if (Diag.enabled) {
+                    String now = "bars=" + bars.left + "," + bars.top + "," + bars.right + "," + bars.bottom
+                            + " cutout=" + cut.left + "," + cut.top + "," + cut.right + "," + cut.bottom + " immersive=" + imm;
+                    if (!now.equals(lastInsets)) {
+                        lastInsets = now;
+                        Diag.add("INSETS " + now + " -> padding " + use.left + "," + use.top + "," + use.right + "," + use.bottom);
+                    }
+                }
                 return insets;
             }
         });
@@ -187,7 +205,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
             }
         });
         setContentView(stage);
-        hideSystemBars();
+        applyBars();
 
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackInvokedCallback() {
@@ -209,13 +227,8 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 Toast.LENGTH_LONG).show();
     }
 
-    private void hideSystemBars() {
-        WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller == null) return;
-        controller.setSystemBarsBehavior(
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        controller.hide(WindowInsets.Type.systemBars());
-    }
+    /** Host keeps the validated v1.3 hide-bars behaviour when Immersive Mode is off. */
+    @Override protected boolean legacyHide() { return true; }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
@@ -224,7 +237,6 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         if (!hasFocus) {
             cancelInput();
         }
-        if (hasFocus) hideSystemBars();
     }
 
     private int availableWidth() {
@@ -291,19 +303,91 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 .putBoolean(component + "/scale", scaleContent)
                 .apply();
         applySize();
+        logGeometry("window changed");
         syncDisplay(); // density may change while the pixel size does not
     }
 
-    /** Resizes the on-screen view; surfaceChanged then resizes the virtual display. */
+    /**
+     * Resizes AND positions the on-screen view; surfaceChanged then resizes the virtual display. Touch coordinates
+     * reach us relative to this view, so a different origin never changes what the hosted app receives.
+     */
     private void applySize() {
-        if (availableWidth() <= 0 || availableHeight() <= 0) return;
+        int aw = availableWidth(), ah = availableHeight();
+        if (aw <= 0 || ah <= 0) return;
         int[] size = windowSize(percent);
+        int[] o = Position.origin(aw, ah, size[0], size[1], posX, posY);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surfaceView.getLayoutParams();
-        if (lp.width != size[0] || lp.height != size[1]) {
+        if (lp.width != size[0] || lp.height != size[1] || lp.leftMargin != o[0] || lp.topMargin != o[1]) {
             lp.width = size[0];
             lp.height = size[1];
+            lp.leftMargin = o[0];
+            lp.topMargin = o[1];
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+            cancelInput(); // geometry changed: finish any gesture in progress so nothing is left pressed
             surfaceView.setLayoutParams(lp);
+            logGeometry("layout");
         }
+    }
+
+    /** Diagnostics only (bounded, off by default): display bounds, window, origin, position and hotspot geometry. */
+    private void logGeometry(String why) {
+        if (!Diag.enabled) return;
+        int aw = availableWidth(), ah = availableHeight();
+        int[] size = windowSize(percent);
+        int[] o = Position.origin(aw, ah, size[0], size[1], posX, posY);
+        float[] hr = hotspotRect();
+        Diag.add("GEOM " + why + " avail=" + aw + "x" + ah + " window=" + size[0] + "x" + size[1]
+                + " origin=" + o[0] + "," + o[1] + " pos=" + String.format(java.util.Locale.US, "%.3f,%.3f", posX, posY)
+                + " preset=" + positionName() + " free=" + Math.max(0, aw - size[0]) + "x" + Math.max(0, ah - size[1])
+                + " clamped=" + (Math.round(Math.max(0, aw - size[0]) * posX) != o[0] || Math.round(Math.max(0, ah - size[1]) * posY) != o[1])
+                + " black=" + Sizing.hasBlackArea(aw, ah, size[0], size[1], Ui.dp(this, 24))
+                + " hotspot=" + Math.round(hr[0]) + "," + Math.round(hr[1]) + "-" + Math.round(hr[2]) + "," + Math.round(hr[3])
+                + " immersive=" + BaseActivity.immersive(this) + " ratio=" + ratioW + ":" + ratioH + " pct=" + percent);
+    }
+
+    // ---- window position (normalised fractions of the free space; saved per app) ----
+    float posX() { return posX; }
+    float posY() { return posY; }
+
+    void setPosition(float nx, float ny, boolean persist) {
+        posX = Position.clamp01(nx);
+        posY = Position.clamp01(ny);
+        if (persist) {
+            Prefs.setPos(prefs, component, posX, posY);
+            Diag.add("POS  saved " + positionName() + " " + String.format(java.util.Locale.US, "%.3f,%.3f", posX, posY));
+        }
+        applySize();
+        if (menu != null) menu.refresh();
+    }
+
+    int positionPreset() { return Position.presetOf(posX, posY); }
+
+    String positionName() {
+        int p = positionPreset();
+        return p < 0 ? "Custom" : Position.PRESET_NAMES[p];
+    }
+
+    String positionNote() {
+        int aw = availableWidth(), ah = availableHeight();
+        int[] s = windowSize(percent);
+        boolean fx = aw - s[0] <= 0, fy = ah - s[1] <= 0;
+        if (fx && fy) return "The window fills the display, so there is nothing to move. Your saved position returns when it is smaller.";
+        if (fx) return "The window fills the width, so only vertical position applies.";
+        if (fy) return "The window fills the height, so only horizontal position applies.";
+        return "Pick a spot, or fine-tune with the sliders.";
+    }
+
+    /** Window size as a fraction of the available area (for the miniature preview). */
+    float[] windowFraction() {
+        int aw = Math.max(1, availableWidth()), ah = Math.max(1, availableHeight());
+        int[] s = windowSize(percent);
+        return new float[]{Math.min(1f, s[0] / (float) aw), Math.min(1f, s[1] / (float) ah)};
+    }
+
+    void openPositionPanel() {
+        cancelInput();
+        menu.hide();
+        positionPanel.show();
     }
 
     /** Brings the virtual display in line with the current surface, creating it if needed. */
@@ -604,17 +688,18 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     }
 
     private boolean anyMenu() {
-        return menu.isShowing() || inputMenu.isShowing() || shortcutPanel.isShowing();
+        return menu.isShowing() || inputMenu.isShowing() || shortcutPanel.isShowing() || positionPanel.isShowing();
     }
 
     /** One level up: submenus return to the control panel, the control panel closes. */
     private void backFromMenu() {
-        if (inputMenu.isShowing() || shortcutPanel.isShowing()) backToPanel(); else dismissMenus();
+        if (inputMenu.isShowing() || shortcutPanel.isShowing() || positionPanel.isShowing()) backToPanel(); else dismissMenus();
     }
 
     void backToPanel() {
         inputMenu.hide();
         shortcutPanel.hide();
+        positionPanel.hide();
         menu.show();
     }
 
@@ -622,6 +707,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         menu.hide();
         inputMenu.hide();
         shortcutPanel.hide();
+        positionPanel.hide();
     }
 
     void toggleMenus(String source) {
@@ -636,6 +722,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     void showMenu(String source) {
         cancelInput();
         Diag.add("MENU open via " + source);
+        logGeometry("menu open");
         menu.show();
     }
 
@@ -649,6 +736,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         cancelInput();
         menu.hide();
         inputMenu.hide();
+        positionPanel.hide();
         shortcutPanel.show();
     }
 

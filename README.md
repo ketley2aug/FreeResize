@@ -18,12 +18,15 @@ Developer options > *USB debugging (Security settings)*. Oppo/OnePlus/Realme:
 *Disable permission monitoring*.
 
 ## Controls
-- Long-press the black area: menu.
-- Back: goes to the app. If there is no black area large enough to press (for example
-  100% with the Screen ratio), Back opens the menu; the menu has its own Back button.
-- 100% means the largest window of the chosen ratio that fits your screen.
-- Restart app: use if the app looks stretched or letterboxed after a resize, or did not move
-  into the window. It force-stops the app, so unsaved work in it is lost.
+- Long-press the black area, or (optional, Settings > Menu shortcuts) the invisible corner hotspot or an
+  assigned remote button, to open the control panel. Back closes the panel; otherwise Back goes to the app.
+- Panel: window size (30-100%), 12 aspect ratios, text/icon scaling, Window position (3x3 presets + sliders,
+  saved per app), Input settings, Menu shortcuts, Back / Home / Restart / Close App.
+- Settings > Immersive mode hides Android's status and navigation bars (off by default).
+- Settings > Reset all app window sizes to 75% (size only).
+- 100% means the largest window of the chosen ratio that fits the available area.
+- Restart app force-stops the hosted app, so unsaved work in it is lost. Close App closes the hosted app
+  and returns to the FreeSize library (it does not exit FreeSize itself).
 
 ## How it works
 A Shizuku user service (running as the ADB shell user) creates a trusted virtual display
@@ -37,5 +40,12 @@ your touches to it.
 - Changing size or ratio can make an app reload its current screen.
 
 ## Build
-Open this folder in Android Studio and press Run. A build from Android Studio is signed
-with a different key from the prebuilt APK, so uninstall the prebuilt one first.
+Manual build used for every release (Gradle has never been run on this project):
+
+    KEYSTORE=/path/freesize-debug.keystore WORK=/some/dir tools/build.sh   # -> $WORK/build/FreeSize.apk
+    ANDROID_JAR=/some/dir/android.jar tools/test.sh                        # pure-Java tests
+
+Needs JDK 17+, aapt2, aidl, dalvik-exchange, zipalign, apksigner, python3, git, curl. The keystore must be the
+original FreeSize key (alias debug, password android) so updates install over earlier versions.
+The Gradle files are kept for Android Studio but are unverified; an Android Studio build is signed with a
+different key, so uninstall first.

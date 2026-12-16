@@ -1,6 +1,5 @@
 package com.freesize.app;
 
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.os.Build;
@@ -11,20 +10,22 @@ import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import rikka.shizuku.Shizuku;
 
-/** Global settings: menu shortcuts, display focus, diagnostics, Shizuku and about. */
+/** Global settings in compact glass cards: shortcuts, display, window sizes, diagnostics, Shizuku, about. */
 public class SettingsActivity extends BaseActivity {
+    private static final String VERSION_NAME = "1.4";
     private static final String[] FOCUS = {"Auto", "Own focus ON", "Own focus OFF"};
     private static final String[] FOCUS_DESC = {
             "Own focus only on Android 14 and later.",
-            "Keeps the physical Home button working while an app is open (recommended for the VITURE Neckband).",
+            "Keeps physical Home working while an app is open. Recommended for the VITURE Neckband.",
             "Never set the own-focus flag."};
 
     private ShortcutSettings shortcuts;
     private final View[] focus = new View[3];
-    private Ui.Toggle record;
+    private Ui.Toggle record, immersive;
     private TextView logInfo, shizuku;
 
     @Override protected void onCreate(Bundle state) {
@@ -32,62 +33,98 @@ public class SettingsActivity extends BaseActivity {
         Prefs.migrate(this);
         Shortcuts.load(this);
         getWindow().setNavigationBarColor(Ui.BG);
-        final ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+
+        final LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.BG);
+        page.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 v.setPadding(i.left, i.top, i.right, i.bottom);
                 return insets;
             }
         });
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 32));
-        int w = Math.min(getResources().getDisplayMetrics().widthPixels, Ui.dp(this, 720));
-        scroll.addView(col, new ScrollView.LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL));
+        int w = Math.min((int) (getResources().getDisplayMetrics().widthPixels * 0.94f), Ui.dp(this, 640));
 
+        // Fixed header: stays visible while the cards scroll underneath.
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 8));
         View back = Ui.iconButton(this, R.drawable.ic_back);
+        back.setContentDescription("Back");
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
         header.addView(back);
         TextView t = Ui.text(this, Ui.T_TITLE, Ui.TEXT, true);
         t.setText("Settings");
-        t.setPadding(Ui.dp(this, 16), 0, 0, 0);
+        t.setPadding(Ui.dp(this, 12), 0, 0, 0);
         header.addView(t);
-        col.addView(header, Ui.fill());
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(w, -2);
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(header, hlp);
 
-        col.addView(Ui.section(this, "Menu shortcuts"));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, 0, 0, Ui.dp(this, 20));
+        scroll.addView(col, new ScrollView.LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        // ---- menu shortcuts ----
         shortcuts = new ShortcutSettings(this, null);
-        col.addView(card(shortcuts.root), Ui.fill());
+        col.addView(card("Menu shortcuts (global)", shortcuts).root, Ui.fillGap(this));
 
-        col.addView(Ui.section(this, "Display focus"));
+        // ---- display ----
+        LinearLayout disp = new LinearLayout(this);
+        disp.setOrientation(LinearLayout.VERTICAL);
+        immersive = new Ui.Toggle(this, "Immersive mode",
+                "Hide Android's status and navigation bars. Swipe from an edge to show them briefly. Firmware may still show a strip.");
+        immersive.setListener(new Ui.Toggle.OnChange() {
+            @Override public void onChange(boolean on) {
+                BaseActivity.setImmersive(SettingsActivity.this, on);
+                applyBars();
+            }
+        });
+        disp.addView(immersive, Ui.fillGap(this));
+        disp.addView(Ui.section(this, "Display focus"));
         LinearLayout fc = new LinearLayout(this);
-        fc.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < 3; i++) {
             final int idx = i;
-            focus[i] = Ui.option(this, FOCUS[i] + (i == Prefs.OWN_FOCUS_DEFAULT ? "  (default)" : ""), FOCUS_DESC[i]);
+            focus[i] = Ui.option(this, FOCUS[i] + (i == Prefs.OWN_FOCUS_DEFAULT ? " (default)" : ""), FOCUS_DESC[i]);
             focus[i].setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Prefs.get(SettingsActivity.this).edit().putInt("ownFocusMode", idx).apply();
                     refresh();
                 }
             });
-            LinearLayout.LayoutParams lp = Ui.fill();
-            lp.bottomMargin = Ui.dp(this, 8);
-            fc.addView(focus[i], lp);
+            fc.addView(focus[i], Ui.weight(this, 1f, 3));
         }
-        fc.addView(Ui.note(this, "Applies the next time you open an app."), Ui.fill());
-        col.addView(card(fc), Ui.fill());
+        disp.addView(fc, Ui.fill());
+        TextView fn = Ui.note(this, "Focus changes apply the next time you open an app.");
+        fn.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
+        disp.addView(fn, Ui.fill());
+        col.addView(card("Display", disp).root, Ui.fillGap(this));
 
-        col.addView(Ui.section(this, "Diagnostics"));
+        // ---- window sizes ----
+        LinearLayout ws = new LinearLayout(this);
+        ws.setOrientation(LinearLayout.VERTICAL);
+        View reset = Ui.button(this, "Reset all app window sizes to " + Prefs.DEFAULT_PERCENT + "%", R.drawable.ic_restart, false);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmResetAll(); }
+        });
+        ws.addView(reset, Ui.fill());
+        TextView wn = Ui.note(this, "Size only. Aspect ratio, text scaling, input, position and all other settings are kept. App data is never touched.");
+        wn.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
+        ws.addView(wn, Ui.fill());
+        col.addView(card("Window sizes", ws).root, Ui.fillGap(this));
+
+        // ---- diagnostics ----
         LinearLayout dg = new LinearLayout(this);
         dg.setOrientation(LinearLayout.VERTICAL);
-        record = new Ui.Toggle(this, "Record input log", "Off by default. Bounded to the latest 3000 lines. No typed text is recorded.");
+        record = new Ui.Toggle(this, "Record input log", "Off by default. Latest 3000 lines. Never records typed text, passwords or app content.");
         record.setListener(new Ui.Toggle.OnChange() {
             @Override public void onChange(boolean on) {
                 Diag.enabled = on;
@@ -95,11 +132,12 @@ public class SettingsActivity extends BaseActivity {
                 refresh();
             }
         });
-        dg.addView(record, Ui.fill());
-        logInfo = Ui.note(this, "");
-        logInfo.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        dg.addView(logInfo, Ui.fill());
+        dg.addView(record, Ui.fillGap(this));
         LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        logInfo = Ui.note(this, "");
+        logInfo.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 8), 0);
+        row.addView(logInfo, new LinearLayout.LayoutParams(0, -2, 1f));
         View clear = Ui.button(this, "Clear", 0, false);
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { Diag.clear(); refresh(); }
@@ -112,39 +150,68 @@ public class SettingsActivity extends BaseActivity {
         share.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { LogExport.save(SettingsActivity.this, true); }
         });
-        row.addView(clear, Ui.weight(this, 1f, 4));
-        row.addView(save, Ui.weight(this, 1f, 4));
-        row.addView(share, Ui.weight(this, 1f, 4));
+        row.addView(clear, wrap());
+        row.addView(save, wrap());
+        row.addView(share, wrap());
         dg.addView(row, Ui.fill());
-        dg.addView(Ui.note(this, "\nCapture focus state is in an app's panel: Input settings. Logs stay on this device unless you share them."), Ui.fill());
-        col.addView(card(dg), Ui.fill());
+        TextView dn = Ui.note(this, "Capture focus state is in an app's panel: Input settings. Logs stay on this device unless you share them.");
+        dn.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
+        dg.addView(dn, Ui.fill());
+        col.addView(card("Diagnostics", dg).root, Ui.fillGap(this));
 
-        col.addView(Ui.section(this, "Shizuku"));
+        // ---- shizuku + about ----
         LinearLayout sz = new LinearLayout(this);
         sz.setOrientation(LinearLayout.VERTICAL);
         shizuku = Ui.body(this, "");
         sz.addView(shizuku, Ui.fill());
-        col.addView(card(sz), Ui.fill());
-
-        col.addView(Ui.section(this, "About"));
-        LinearLayout ab = new LinearLayout(this);
-        ab.setOrientation(LinearLayout.VERTICAL);
-        ab.addView(Ui.body(this, "FreeSize 1.3  ·  " + getPackageName()), Ui.fill());
+        TextView about = Ui.body(this, "FreeSize " + VERSION_NAME + "  ·  " + getPackageName());
+        about.setPadding(0, Ui.dp(this, 8), 0, 0);
+        sz.addView(about, Ui.fill());
         TextView dev = Ui.note(this, Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
                 + " (API " + Build.VERSION.SDK_INT + ")");
-        dev.setPadding(0, Ui.dp(this, 6), 0, 0);
-        ab.addView(dev, Ui.fill());
-        col.addView(card(ab), Ui.fill());
-        setContentView(scroll);
+        dev.setPadding(0, Ui.dp(this, 2), 0, 0);
+        sz.addView(dev, Ui.fill());
+        col.addView(card("Shizuku and about", sz).root, Ui.fillGap(this));
+
+        setContentView(page);
         refresh();
     }
 
-    private View card(View inner) {
+    private LinearLayout.LayoutParams wrap() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = Ui.dp(this, 6);
+        return lp;
+    }
+
+    private static final class Card { LinearLayout root; }
+
+    /** Glass card with a small caps title. Returns the card (root) so callers can add it to the page. */
+    private Card card(String title, View inner) {
+        Card k = new Card();
         LinearLayout c = new LinearLayout(this);
-        c.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 18));
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(Ui.dp(this, Ui.PAD_PANEL), Ui.dp(this, 8), Ui.dp(this, Ui.PAD_PANEL), Ui.dp(this, Ui.PAD_PANEL));
         c.setBackground(Ui.glass(this, Ui.R_PANEL));
+        TextView h = Ui.section(this, title);
+        h.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, Ui.dp(this, 2));
+        c.addView(h);
         c.addView(inner, new LinearLayout.LayoutParams(-1, -2));
-        return c;
+        k.root = c;
+        return k;
+    }
+
+    private Card card(String title, ShortcutSettings s) { return card(title, s.root); }
+
+    private void confirmResetAll() {
+        Ui.dialog(this, "Reset all window sizes?",
+                "Every app's window size goes back to " + Prefs.DEFAULT_PERCENT + "%. Aspect ratios, scaling, input, position, global settings and app data are not changed.",
+                new String[]{"Reset all sizes", "Cancel"},
+                new Runnable[]{new Runnable() { @Override public void run() {
+                    int n = Prefs.resetAllSizes(SettingsActivity.this);
+                    Diag.add("PREF reset all window sizes to " + Prefs.DEFAULT_PERCENT + "% (" + n + " apps)");
+                    Toast.makeText(SettingsActivity.this, n + " app size" + (n == 1 ? "" : "s") + " reset to "
+                            + Prefs.DEFAULT_PERCENT + "%", Toast.LENGTH_SHORT).show();
+                } }, null}, -1);
     }
 
     @Override protected void onResume() {
@@ -161,15 +228,16 @@ public class SettingsActivity extends BaseActivity {
     private void refresh() {
         int mode = Prefs.get(this).getInt("ownFocusMode", Prefs.OWN_FOCUS_DEFAULT);
         for (int i = 0; i < 3; i++) focus[i].setSelected(i == mode);
+        immersive.set(BaseActivity.immersive(this));
         record.set(Diag.enabled);
         logInfo.setText("Log lines: " + Diag.size());
         String s;
         try {
-            if (!Shizuku.pingBinder()) s = "Not running. Open Shizuku and start it.";
-            else s = "Running (Shizuku " + Shizuku.getVersion() + ", uid " + Shizuku.getUid() + "). Permission "
+            if (!Shizuku.pingBinder()) s = "Shizuku: not running. Open Shizuku and start it.";
+            else s = "Shizuku: running (version " + Shizuku.getVersion() + ", uid " + Shizuku.getUid() + "). Permission "
                     + (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ? "granted." : "not granted.");
         } catch (Throwable t) {
-            s = "Status unavailable.";
+            s = "Shizuku: status unavailable.";
         }
         shizuku.setText(s);
         shortcuts.refresh();

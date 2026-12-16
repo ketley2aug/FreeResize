@@ -8,37 +8,55 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 /**
- * Floating glass panel placed over the stage. Appears only when opened, does not dim or resize the
- * hosted app, and never blocks input once hidden (the fade runs while the view is already inert).
+ * Floating glass panel centred over the stage. A fixed header on top and a body below that scrolls only
+ * if the content is taller than the display. Appears only when opened, never dims or resizes the hosted
+ * app, and never blocks input once hidden (the fade runs while the view is already inert).
  */
 class Overlay {
     final FrameLayout view;
+    /** Fixed (non-scrolling) header area. */
+    final LinearLayout header;
+    /** Body; scrolls when taller than the available height. */
     final LinearLayout content;
     protected final Context ctx;
-    private final ScrollView panel;
+    private final LinearLayout panel;
+    private final ScrollView scroll;
     private boolean showing;
 
-    Overlay(Context c, float maxWidthDp) {
+    Overlay(Context c, float widthDp) {
         ctx = c;
         view = new FrameLayout(c);
         view.setVisibility(View.GONE);
         view.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); }
         });
-        content = new LinearLayout(c);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(c, 22), Ui.dp(c, 20), Ui.dp(c, 22), Ui.dp(c, 22));
-        panel = new ScrollView(c);
-        panel.setVerticalScrollBarEnabled(false);
-        panel.addView(content);
+        panel = new LinearLayout(c);
+        panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(Ui.glass(c, Ui.R_PANEL));
         panel.setClipToOutline(true);
-        panel.setElevation(Ui.dp(c, 16));
+        panel.setElevation(Ui.dp(c, 12));
         panel.setClickable(true); // taps inside the panel must not dismiss it
-        int w = Math.min(c.getResources().getDisplayMetrics().widthPixels - Ui.dp(c, 24), Ui.dp(c, maxWidthDp));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.setMargins(0, Ui.dp(c, 12), 0, Ui.dp(c, 12));
+        int pad = Ui.dp(c, Ui.PAD_PANEL);
+
+        header = new LinearLayout(c);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(pad, pad, pad, Ui.dp(c, 4));
+        panel.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        scroll = new ScrollView(c);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        content = new LinearLayout(c);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(pad, 0, pad, pad);
+        scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
+        // weight 1 + height 0: shrinks to fit when the panel is capped by the display height
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        int w = Math.min((int) (c.getResources().getDisplayMetrics().widthPixels * 0.94f), Ui.dp(c, widthDp));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        int m = Ui.dp(c, 14);
+        lp.setMargins(m, m, m, m);
         view.addView(panel, lp);
     }
 
@@ -57,11 +75,10 @@ class Overlay {
         panel.setAlpha(0f);
         panel.setScaleX(0.96f);
         panel.setScaleY(0.96f);
-        panel.setTranslationY(Ui.dp(ctx, 10));
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(170).start();
-        panel.scrollTo(0, 0);
-        content.post(new Runnable() {
-            @Override public void run() { content.requestFocus(); }
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(Ui.ANIM_IN).start();
+        scroll.scrollTo(0, 0);
+        panel.post(new Runnable() {
+            @Override public void run() { panel.requestFocus(); }
         });
     }
 
@@ -70,7 +87,7 @@ class Overlay {
         showing = false;
         view.setClickable(false); // input passes through immediately
         panel.animate().cancel();
-        panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(120).withEndAction(new Runnable() {
+        panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(Ui.ANIM_OUT).withEndAction(new Runnable() {
             @Override public void run() { if (!showing) view.setVisibility(View.GONE); }
         }).start();
     }
@@ -80,5 +97,27 @@ class Overlay {
         panel.animate().cancel();
         view.setClickable(false);
         view.setVisibility(View.GONE);
+    }
+
+    /** Standard sub-panel header: round back button, title, optional subtitle. Returns the subtitle view (may be null). */
+    android.widget.TextView subHeader(String title, String subtitle, View.OnClickListener onBack) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        View back = Ui.iconButton(ctx, R.drawable.ic_back);
+        back.setOnClickListener(onBack);
+        row.addView(back);
+        LinearLayout titles = new LinearLayout(ctx);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(Ui.dp(ctx, 10), 0, 0, 0);
+        titles.addView(Ui.title(ctx, title));
+        android.widget.TextView sub = null;
+        if (subtitle != null) {
+            sub = Ui.note(ctx, subtitle);
+            sub.setPadding(0, Ui.dp(ctx, 2), 0, 0);
+            titles.addView(sub);
+        }
+        row.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(row, Ui.fill());
+        return sub;
     }
 }
