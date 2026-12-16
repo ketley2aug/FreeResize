@@ -63,4 +63,4 @@ See [CI validation and build handoff](docs/CI-VALIDATION-v1.4.md). CI uses pinne
 
 ## Licensing
 
-See [third-party notices](THIRD_PARTY_NOTICES.md). FreeSize's own source license is pending owner selection. Public visibility alone does not grant permission to redistribute or modify the project's own code.
+FreeSize's own code is licensed under the [MIT License](LICENSE) (SPDX: MIT), including the owner's original code in historical versions v1.0–v1.4 and subsequent versions unless stated otherwise. Third-party components retain their respective licenses; see [third-party notices](THIRD_PARTY_NOTICES.md). Distributions must include applicable copyright and license notices. The license does not grant access to the official signing key or imply endorsement of modified builds.
