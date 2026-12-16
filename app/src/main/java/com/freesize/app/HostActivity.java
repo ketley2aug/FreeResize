@@ -7,7 +7,11 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Bundle;
+import android.content.Intent;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.os.RemoteException;
 import android.util.Log;
 import android.view.Gravity;
@@ -47,6 +51,23 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     private boolean surfaceReady;
     private boolean displayCreated; // only touched on the main thread
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final InputConfig cfg = new InputConfig();
+    private InputRouter router;
+    private InputMenu inputMenu;
+    private volatile int targetDisplay = -1;
+    private int backMode;                 // 0 idle, 1 pending (down, undecided), 2 long fired, 3 suppressed
+    private long lastBackKeyAt;
+    private final Runnable backLong = new Runnable() {
+        @Override public void run() {
+            if (backMode == 1) {
+                backMode = 2;
+                Diag.add("BACK long-press recognised -> open panel");
+                showMenu();
+            }
+        }
+    };
+
     private int ratioW;
     private int ratioH;
     private int percent;
@@ -78,6 +99,10 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         ratioH = prefs.getInt(component + "/h", 0);
         percent = prefs.getInt(component + "/percent", 80);
         scaleContent = prefs.getBoolean(component + "/scale", true);
+        cfg.load(prefs, component);
+        router = new InputRouter(this);
+        Diag.restoreCrash(this);
+        Diag.installCrashHandler(this);
 
         stage = new FrameLayout(this);
         stage.setBackgroundColor(Color.BLACK);
@@ -87,7 +112,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         surfaceView.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                forward(event);
+                pointer(event);
                 return true;
             }
         });
@@ -96,7 +121,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
             @Override
             public boolean onGenericMotion(View v, MotionEvent event) {
                 if ((event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0) return false;
-                forward(event);
+                pointer(event);
                 return true;
             }
         });
@@ -106,13 +131,15 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         stage.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                menu.show();
+                showMenu();
                 return true;
             }
         });
 
         menu = new OptionsMenu(this);
         stage.addView(menu.view, new FrameLayout.LayoutParams(-1, -1));
+        inputMenu = new InputMenu(this);
+        stage.addView(inputMenu.view, new FrameLayout.LayoutParams(-1, -1));
 
         // Keep the window clear of the camera cutout.
         stage.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -145,7 +172,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
                 new ComponentName(getPackageName(), ResizeService.class.getName()))
                 .daemon(false)
                 .processNameSuffix("resize")
-                .version(2);
+                .version(3);
         try {
             Shizuku.bindUserService(serviceArgs, connection);
         } catch (RuntimeException e) {
@@ -168,6 +195,10 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         Diag.add("HOST window focus=" + hasFocus);
+        if (!hasFocus) {
+            cancelBack();
+            if (router != null) router.cancelAll();
+        }
         if (hasFocus) hideSystemBars();
     }
 
@@ -235,7 +266,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
             public void run() {
                 try {
                     if (create) {
-                        target.createDisplay(holder.getSurface(), width, height, dpi);
+                        targetDisplay = target.createDisplay(holder.getSurface(), width, height, dpi, ownFocus());
                         report(target.launch(component, false));
                     } else {
                         target.resizeDisplay(width, height, dpi);
@@ -279,30 +310,174 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
                 event.getAction(), count, props, coords, event.getMetaState(),
                 event.getButtonState(), event.getXPrecision(), event.getYPrecision(),
                 event.getDeviceId(), event.getEdgeFlags(), event.getSource(), 0);
-        Diag.motion("in ", event, "");
-        Diag.motion("out", copy, "");
-        try {
-            service.injectMotion(copy, event.getActionButton());
-        } catch (RemoteException e) {
-            Log.e(TAG, "touch not sent", e);
-            Diag.err("injectMotion", e);
-        }
+        Diag.motion("in ", event, -1, "");
+        inject(copy, event.getActionButton());
         copy.recycle();
     }
 
-    /** D-pad and keyboard keys go to the hosted app; Back/Home/volume stay with the system. */
+    /** Entry for both touch and generic motion events. */
+    private void pointer(MotionEvent event) {
+        try {
+            if (router != null && router.handlePointer(event)) return;
+        } catch (RuntimeException e) {
+            Diag.err("router pointer", e);
+        }
+        forward(event);
+    }
+
+    /** Sends one event to the virtual display. Used by native forwarding and the router. */
+    void inject(MotionEvent ev, int actionButton) {
+        IResizeService s = service;
+        if (s == null || !displayCreated) return;
+        Diag.motion("out", ev, targetDisplay, "");
+        try {
+            s.injectMotion(ev, actionButton);
+        } catch (RemoteException e) {
+            Log.e(TAG, "motion not sent", e);
+            Diag.err("injectMotion", e);
+        }
+    }
+
+    /**
+     * Keys. Back is handled here exclusively (short/long press state machine); D-pad may be
+     * translated by the router; everything else is forwarded to the hosted app.
+     * Keys routed by Android straight to the virtual display never reach this method.
+     */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (service != null && displayCreated && !menu.isShowing() && forwardable(event)) {
-            Diag.key("in ", event, "");
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BACK) return backKey(event);
+        boolean menuOpen = menu.isShowing() || inputMenu.isShowing();
+        if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SETTINGS) {
+            // Alternative panel shortcut for remotes/keyboards with a Menu key.
+            if (!menuOpen && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                Diag.key("in ", event, -1, "-> open panel");
+                showMenu();
+            }
+            return !menuOpen;
+        }
+        if (service != null && displayCreated && !menuOpen) {
+            Diag.key("in ", event, -1, "");
             try {
-                service.injectKey(new KeyEvent(event));
-                return true;
-            } catch (RemoteException e) {
-                Diag.err("injectKey", e);
+                if (router != null && router.handleKey(event)) return true;
+                if (forwardable(event)) {
+                    service.injectKey(new KeyEvent(event));
+                    return true;
+                }
+            } catch (RemoteException | RuntimeException e) {
+                Diag.err("key", e);
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    /** Short press: exactly one Back to the app. Long press: open panel, send nothing. */
+    private boolean backKey(KeyEvent e) {
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        Diag.key("in ", e, -1, "state=" + backMode);
+        lastBackKeyAt = SystemClock.uptimeMillis();
+        if (down) {
+            if (e.getRepeatCount() == 0) {
+                if (menu.isShowing() || inputMenu.isShowing()) {
+                    dismissMenus();
+                    backMode = 3;
+                    Diag.add("BACK down with panel open -> dismiss panel, nothing sent to app");
+                } else {
+                    backMode = 1;
+                    handler.removeCallbacks(backLong);
+                    handler.postDelayed(backLong, cfg.backMs);
+                }
+            }
+            return true; // repeats consumed
+        }
+        handler.removeCallbacks(backLong);
+        boolean cancelled = (e.getFlags() & KeyEvent.FLAG_CANCELED) != 0;
+        if (backMode == 1 && !cancelled) {
+            Diag.add("BACK short press -> one Back to app");
+            sendBack();
+        }
+        backMode = 0;
+        return true;
+    }
+
+    private void cancelBack() {
+        handler.removeCallbacks(backLong);
+        backMode = 0;
+    }
+
+    private void dismissMenus() {
+        if (inputMenu.isShowing()) inputMenu.hide(); else menu.hide();
+    }
+
+    private boolean anyMenu() { return menu.isShowing() || inputMenu.isShowing(); }
+
+    void showMenu() {
+        if (router != null) router.cancelAll();
+        menu.show();
+    }
+
+    void openInputMenu() {
+        if (router != null) router.cancelAll();
+        inputMenu.show();
+    }
+
+    InputConfig config() { return cfg; }
+
+    void inputChanged() {
+        cfg.save(prefs, component);
+        if (router != null) router.cancelAll();
+    }
+
+    int displayWidth() { return surfaceView.getWidth(); }
+    int displayHeight() { return surfaceView.getHeight(); }
+    float density() { return getResources().getDisplayMetrics().density; }
+
+    /** 0 = Auto (own-focus display flag on Android 14+), 1 = force on, 2 = force off. */
+    int ownFocusMode() { return prefs.getInt("ownFocusMode", 0); }
+
+    void setOwnFocusMode(int mode) { prefs.edit().putInt("ownFocusMode", mode).apply(); }
+
+    private boolean ownFocus() {
+        int m = ownFocusMode();
+        return m == 1 || (m == 0 && android.os.Build.VERSION.SDK_INT >= 34);
+    }
+
+    /** Opens the normal Android Home screen on the physical display; the hosted app keeps running. */
+    void goHome() {
+        Diag.add("HOME panel action");
+        try {
+            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            Diag.err("goHome", e);
+        }
+    }
+
+    /** Evidence for display-focus analysis. Safe, read-only, runs only when asked. */
+    void captureFocus(final String tag) {
+        final IResizeService s = service;
+        if (s == null) return;
+        try {
+            worker.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Diag.addAlways("FOCUS [" + tag + "] host window focus=" + hasWindowFocus());
+                        for (String line : s.focusReport().split("\n")) Diag.addAlways("FOCUS " + line);
+                    } catch (Throwable t) {
+                        Diag.err("focusReport", t);
+                    }
+                }
+            });
+        } catch (RuntimeException ignored) { }
+    }
+
+    void captureFocusDelayed() {
+        captureFocus("now");
+        Toast.makeText(this, "Captured. Click inside the app; capturing again in 8 s. Export from the main screen.",
+                Toast.LENGTH_LONG).show();
+        handler.postDelayed(new Runnable() {
+            @Override public void run() { captureFocus("8 s later"); }
+        }, 8000);
     }
 
     private static boolean forwardable(KeyEvent e) {
@@ -341,8 +516,13 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     private void pullServiceLog() {
         try {
-            if (service != null) Diag.addRaw(service.drainDiag());
-        } catch (RemoteException e) {
+            // Small chunks keep every Binder reply far below the transaction limit.
+            for (int i = 0; service != null && i < 100; i++) {
+                String chunk = service.drainDiag(Diag.CHUNK_CHARS);
+                if (chunk == null || chunk.isEmpty()) break;
+                Diag.addRaw(chunk);
+            }
+        } catch (RemoteException | RuntimeException e) {
             Log.w(TAG, "drainDiag failed", e);
         }
     }
@@ -371,16 +551,14 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
         });
     }
 
+    /** Android's Back callback (gesture / nav-bar Back). Key Backs are consumed before this. */
     private void handleBack() {
-        if (menu.isShowing()) {
-            menu.hide();
+        if (SystemClock.uptimeMillis() - lastBackKeyAt < 400) return; // already handled as a key
+        if (anyMenu()) {
+            dismissMenus();
             return;
         }
-        // With too little black area to long-press, Back opens the menu instead.
-        int minimum = Math.round(48 * getResources().getDisplayMetrics().density);
-        boolean roomToPress = (availableWidth() - surfaceView.getWidth()) / 2 >= minimum
-                || (availableHeight() - surfaceView.getHeight()) / 2 >= minimum;
-        if (roomToPress) sendBack(); else menu.show();
+        sendBack();
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) { }
@@ -393,6 +571,7 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+        if (router != null) router.cancelAll();
         surfaceReady = false;
         final IResizeService target = service;
         if (target == null || !displayCreated) return;
@@ -410,6 +589,8 @@ public class HostActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (router != null) router.cancelAll();
         pullServiceLog();
         service = null;
         worker.shutdown();

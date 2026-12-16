@@ -48,11 +48,13 @@ public class ResizeService extends IResizeService.Stub {
     }
 
     @Override
-    public synchronized int createDisplay(Surface surface, int width, int height, int dpi) {
+    public synchronized int createDisplay(Surface surface, int width, int height, int dpi, boolean ownFocus) {
         releaseDisplay();
         int flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH
                 | DESTROY_CONTENT_ON_REMOVAL | TRUSTED;
-        if (Build.VERSION.SDK_INT >= 34) flags |= OWN_FOCUS;
+        if (ownFocus) flags |= OWN_FOCUS;
+        Diag.add("SVC  createDisplay sdk=" + Build.VERSION.SDK_INT + " ownFocus=" + ownFocus
+                + " flags=0x" + Integer.toHexString(flags));
         try {
             Constructor<DisplayManager> constructor =
                     DisplayManager.class.getDeclaredConstructor(Context.class);
@@ -131,9 +133,9 @@ public class ResizeService extends IResizeService.Stub {
                 Diag.err("setActionButton", e);
             }
             boolean ok = inject(event);
-            Diag.motion("svc", event, "inject=" + (ok ? "ok" : "FAILED"));
+            Diag.motion("svc", event, displayId, "inject=" + (ok ? "ok" : "FAILED"));
         } else {
-            Diag.motion("svc", event, "dropped(no display)");
+            Diag.motion("svc", event, displayId, "dropped(no display)");
         }
         event.recycle();
     }
@@ -142,9 +144,9 @@ public class ResizeService extends IResizeService.Stub {
     public void injectKey(KeyEvent event) {
         if (displayId >= 0) {
             boolean ok = inject(event);
-            Diag.key("svc", event, "inject=" + (ok ? "ok" : "FAILED"));
+            Diag.key("svc", event, displayId, "inject=" + (ok ? "ok" : "FAILED"));
         } else {
-            Diag.key("svc", event, "dropped(no display)");
+            Diag.key("svc", event, displayId, "dropped(no display)");
         }
     }
 
@@ -154,9 +156,51 @@ public class ResizeService extends IResizeService.Stub {
         if (on) Diag.add("SVC  logging on, display=" + displayId);
     }
 
+    /** Read-only snapshot of focus-related dumpsys lines (filtered; no window contents). */
     @Override
-    public String drainDiag() {
-        return Diag.drain();
+    public String focusReport() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("sdk=").append(Build.VERSION.SDK_INT).append(" release=").append(Build.VERSION.RELEASE)
+                .append(" device=").append(Build.MANUFACTURER).append('/').append(Build.MODEL)
+                .append(" virtualDisplayId=").append(displayId).append('\n');
+        filtered(sb, "window", new String[]{"mCurrentFocus", "mFocusedApp", "mTopFocusedDisplayId",
+                "mFocusedDisplayId", "mFocusedWindow", "Display #"}, 60);
+        filtered(sb, "input", new String[]{"FocusedDisplayId", "FocusedApplications", "FocusedWindows",
+                "focusedApplication", "focusedWindow"}, 60);
+        filtered(sb, "activity activities", new String[]{"ResumedActivity", "mFocusedRootTask",
+                "mFocusedTask", "topResumedActivity", "Display #"}, 60);
+        filtered(sb, "display", new String[]{"FreeSize", "mOwnFocus", "OWN_FOCUS"}, 40);
+        return sb.toString();
+    }
+
+    private static void filtered(StringBuilder sb, String what, String[] keys, int maxLines) {
+        sb.append("== dumpsys ").append(what).append('\n');
+        try {
+            String[] cmd = ("dumpsys " + what).split(" ");
+            java.lang.Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line;
+            int kept = 0;
+            while ((line = r.readLine()) != null) {
+                if (kept >= maxLines) continue; // keep draining so the process can exit
+                for (String k : keys) {
+                    if (line.contains(k)) {
+                        line = line.trim();
+                        sb.append(line.length() > 240 ? line.substring(0, 240) : line).append('\n');
+                        kept++;
+                        break;
+                    }
+                }
+            }
+            p.waitFor();
+        } catch (Exception e) {
+            sb.append("unavailable: ").append(e).append('\n');
+        }
+    }
+
+    @Override
+    public String drainDiag(int maxChars) {
+        return Diag.drain(Math.min(maxChars, Diag.CHUNK_CHARS));
     }
 
     @Override

@@ -6,7 +6,7 @@ import android.view.Surface;
 
 // Runs inside the Shizuku user service (shell identity).
 interface IResizeService {
-    int createDisplay(in Surface surface, int width, int height, int dpi) = 1;
+    int createDisplay(in Surface surface, int width, int height, int dpi, boolean ownFocus) = 1;
     void resizeDisplay(int width, int height, int dpi) = 2;
     void setSurface(in Surface surface) = 3;
     void releaseDisplay() = 4;
@@ -17,7 +17,8 @@ interface IResizeService {
 
     oneway void injectKey(in KeyEvent event) = 8;
     void setDiag(boolean on) = 9;
-    String drainDiag() = 10;
+    String drainDiag(int maxChars) = 10;
+    String focusReport() = 11;
 
     void destroy() = 16777114; // reserved by Shizuku
 }

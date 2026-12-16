@@ -1,16 +1,11 @@
-# Hardware validation - VITURE Pro Neckband (FreeSize 1.1)
-Install over 1.0: `adb install -r FreeSize.apk` (must succeed without uninstalling).
-1. Open FreeSize, Shizuku still connected, app list works.
-2. Main screen: tap "Input log" to start recording.
-3. Open Chrome from FreeSize. Test with the air mouse:
-   - Pointer hover over a link (does it highlight/change cursor?).
-   - Click a link and a page button. Click a text field.
-   - Press-hold-drag to select text.
-   - Scroll with remote scroll/gesture if it has one.
-4. D-pad: Up/Down/Left/Right and OK in Chrome. Does focus move on a page? Does OK activate?
-5. Back button: goes back in Chrome; at 100% opens the panel.
-6. Long-press black area: panel opens, slider, ratios, Restart, Exit, Log toggle work.
-7. Touch (if available) still works.
-8. Exit, return to main screen, tap Export. Send me the file from Downloads
-   (freesize-input-log-*.txt) with notes on which steps failed.
-Tick: [ ] install-over OK  [ ] link click  [ ] hover  [ ] text select  [ ] scroll  [ ] D-pad  [ ] OK key  [ ] Back  [ ] panel/ratios  [ ] log export
+# Hardware checklist - FreeSize 1.2 (install over 1.1: adb install -r)
+A. Logging: main screen > record; open Chrome; click/move; Exit; Export. No crash? File in Downloads?
+B. Back (Native profile): short press = one Back in app. Hold 0.5 s = panel opens, app does NOT go back. Release = nothing. Back with panel open = panel closes, app unaffected. Test at 40% and 100%.
+C. Home: click inside app, press Home. Works? If not: Input settings > Display focus = "Own focus ON", Restart, repeat. Also test panel "Home" button.
+D. Focus evidence (if C failed): Input settings > Capture focus state, click inside app, wait 8 s, Exit, Export, send me the log.
+E. Smart Mouse (Chrome): click link; click-drag selects text; hold still ~0.5 s then release = right-click menu; hold still then move = page scrolls; wheel scroll; any double clicks?
+F. Touch Compatibility (media app): click = tap; hold = long-press; drag = swipe; hold+move = scroll; wheel = scroll.
+G. D-pad: Mouse scrolling; Touch swipe scrolling; Vertical-only (Up/Down scroll, Left/Right seek in player). Hold a key: smooth, no stuck touch?
+H. Settings: sliders by D-pad; values remembered per app; Reset works.
+I. Regression: Chrome clicks, keyboard, ratios, slider, Restart, Exit, black-area long-press.
+Report each as pass/fail with the exported log for failures.

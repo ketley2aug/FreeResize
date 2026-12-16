@@ -127,6 +127,14 @@ final class OptionsMenu {
             @Override public void onClick(View v) { host.finish(); }
         });
         panel.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout more = new LinearLayout(host);
+        action(more, "Input settings", new View.OnClickListener() {
+            @Override public void onClick(View v) { hide(); host.openInputMenu(); }
+        });
+        action(more, "Home", new View.OnClickListener() {
+            @Override public void onClick(View v) { hide(); host.goHome(); }
+        });
+        panel.addView(more, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView scroll = new ScrollView(host);
         scroll.addView(panel);

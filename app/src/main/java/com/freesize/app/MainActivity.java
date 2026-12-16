@@ -150,6 +150,8 @@ public class MainActivity extends Activity {
         Shizuku.addBinderReceivedListenerSticky(binderReceived);
         Shizuku.addBinderDeadListener(binderDead);
         Shizuku.addRequestPermissionResultListener(permissionResult);
+        Diag.restoreCrash(this);
+        Diag.installCrashHandler(this);
         loadApps();
     }
 
@@ -178,7 +180,7 @@ public class MainActivity extends Activity {
     private void exportLog() {
         String header = "FreeSize input log\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL
                 + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
-                + "App: 1.1\n";
+                + "App: 1.2\n";
         try {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Downloads.DISPLAY_NAME,
