@@ -10,6 +10,8 @@
 - Settings: Appearance (opacity 85-100% with static preview, six accents, reset) and Default window settings for new apps (+ Restore factory defaults).
 - Prefs: new keys only (g.def.*, g.ap.*, g.ratios, g.favs, g.recent, per-app /dmode /dval /presets); /scale still written for downgrade; tolerant readers for malformed values.
 - Diagnostics lines (still off by default): RATIO, DENS, PRESET, PREF invalid, LIB refresh.
+- Fix invisible Edit/Delete ratio controls and maintain editing index after deletion.
+- Freeze defaults when an app is first configured; preserve legacy overrides. Apps with no historical settings cannot be distinguished from never-opened apps.
 - Cursor customization: deferred (see PROJECT_STATUS).
 - Unchanged: InputRouter, GestureEngine, SwipeAnimator, DupFilter, InputConfig, HotspotGesture, ResizeService, Position, Diag, Shortcuts, ShortcutLearn, Sizing.
 
