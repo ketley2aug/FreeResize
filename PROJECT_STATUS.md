@@ -6,17 +6,18 @@ Package com.freesize.app, versionName 1.5, versionCode 6, same signing certifica
 - Compiled and signed with tools/build.sh (manual toolchain).
 - Pure-Java tests pass: GestureTest, HotspotTest, PositionTest, PersonalizationTest (ratios, density, presets, favourites/recents, appearance, defaults, global reset vs presets, library merge).
 
+## Hardware verified
+- Owner checklist: 27/28 initially accepted after correction of the reported missing Delete button; all five targeted retests passed on corrected commit cd0bc57.
+- Official signing run 49981309536 passed with original certificate and v3 signature.
+
 ## Not verified
-- Gradle build has never been run.
-- No hardware testing of v1.5. No screenshots exist; visual validation is pending.
-- Android-side glue (panels, tabs, receiver, scanning, density on a real virtual display) is compiled only.
+- Gradle build, other Android devices, and exhaustive long-duration testing.
 
 ## Deferred
 - Cursor customization: no safe, testable seam without touching the protected input/hosting path.
-- Milestone F (optimisation) waits for v1.5 hardware results.
+- Milestone F (optimisation) is next.
 
 ## Known limitations
 - Apps respond differently to density changes (some ignore, some restart a screen).
-- Numeric ratio fields with the air-mouse and on-screen keyboard are untested.
 - Accepted v1.4 limits unchanged (Home after click inside app, nav strip with Immersive, unrecognised remote button).
 - Settings and library recreate when Appearance changes.
