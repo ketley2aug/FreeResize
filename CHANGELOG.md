@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5 (versionCode 6) - Milestone E: personalization and advanced controls
+- Panel opacity default 97%; group labels measured to stay on one line; control panel still has no scrolling.
+- Library tabs All Apps / Favourites / Recent (long-press to favourite; recent recorded only on successful launch, max 20, Clear with confirmation, also in Settings).
+- Automatic library refresh: package-change receiver (only while the library is visible), cheap getChangedPackages check on return, background scan, icons decoded only for new/updated apps, search/tab/scroll/focus preserved, favourites/recents kept for temporarily uninstalled apps, updates are not treated as uninstalls.
+- Custom aspect ratios (Custom tile -> editor with preview; Apply / Save / Edit / Delete / Cancel; validated, normalised, duplicates refused, saved globally, max 20).
+- Display scaling: Automatic (= v1.4 Scale ON), Original (= v1.4 Scale OFF), Custom 50-150%. Per app, applied on slider release, Reset scaling. Only the virtual-display density changes.
+- Per-app window presets (size, ratio, position, scaling; not input): Save, Apply (one display resize), Update, Rename, Delete; "Open with preset" in the library long-press menu.
+- Settings: Appearance (opacity 85-100% with static preview, six accents, reset) and Default window settings for new apps (+ Restore factory defaults).
+- Prefs: new keys only (g.def.*, g.ap.*, g.ratios, g.favs, g.recent, per-app /dmode /dval /presets); /scale still written for downgrade; tolerant readers for malformed values.
+- Diagnostics lines (still off by default): RATIO, DENS, PRESET, PREF invalid, LIB refresh.
+- Fix invisible Edit/Delete ratio controls and maintain editing index after deletion.
+- Freeze defaults when an app is first configured; preserve legacy overrides. Apps with no historical settings cannot be distinguished from never-opened apps.
+- Cursor customization: deferred (see PROJECT_STATUS).
+- Unchanged: InputRouter, GestureEngine, SwipeAnimator, DupFilter, InputConfig, HotspotGesture, ResizeService, Position, Diag, Shortcuts, ShortcutLearn, Sizing.
+
 ## 1.4 (Milestone C refinement + Milestone D)
 **Preferences:** installs over v1.3 and keeps every per-app and global setting. No new migration (prefs version stays 13).
 New keys: per-app position `/px` `/py`, global `g.immersive`.

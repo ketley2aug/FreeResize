@@ -2,7 +2,10 @@ package com.freesize.app;
 
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -42,10 +45,12 @@ public class MainActivity extends BaseActivity {
 
     private static final class App {
         String label, lower, component;
+        long updated;
         Bitmap icon;      // rendered once on the loader thread and reused
         View cell;        // created once, re-parented on filter / resize
     }
 
+    private final List<LibraryMerge.Entry> entries = new ArrayList<>();   // installed launcher apps (entry.tag = App)
     private final List<App> all = new ArrayList<>();
     private final List<App> shown = new ArrayList<>();
 
@@ -55,6 +60,21 @@ public class MainActivity extends BaseActivity {
     private TextView bannerText;
     private View bannerButton;
     private EditText search;
+    private int tab;                       // 0 All, 1 Favourites, 2 Recent
+    private final View[] tabViews = new View[3];
+    private View clearRecent;
+    private boolean scanning, rescan;
+    private long pkgSeq;
+    private int appliedOpacity, appliedAccent;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable scanLater = new Runnable() { @Override public void run() { scanApps(); } };
+    private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            // An update arrives as REMOVED (replacing) + ADDED + REPLACED: treat it as one change, not an uninstall.
+            if (Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+            scheduleScan();
+        }
+    };
     private int cols = -1, cellW, cellH, iconPx, panelW, panelH;
 
     private final Shizuku.OnBinderReceivedListener binderReceived = new Shizuku.OnBinderReceivedListener() {
@@ -71,6 +91,8 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        appliedOpacity = Appearance.opacity;
+        appliedAccent = Appearance.accentIndex;
         Prefs.migrate(this);
         Shortcuts.load(this);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -97,8 +119,29 @@ public class MainActivity extends BaseActivity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand = Ui.text(this, Ui.T_TITLE, Ui.TEXT, true);
         brand.setText("FreeSize");
-        brand.setPadding(Ui.dp(this, 4), 0, 0, 0);
-        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1f));
+        brand.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 16), 0);
+        top.addView(brand, new LinearLayout.LayoutParams(-2, -2));
+        String[] tabNames = {"All Apps", "Favourites", "Recent"};
+        for (int t = 0; t < 3; t++) {
+            final int idx = t;
+            View chip = Ui.chip(this, tabNames[t]);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { selectTab(idx); }
+            });
+            tabViews[t] = chip;
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, Ui.dp(this, 32));
+            tl.rightMargin = Ui.dp(this, 4);
+            top.addView(chip, tl);
+        }
+        tabViews[0].setSelected(true);
+        clearRecent = Ui.chip(this, "Clear");
+        clearRecent.setVisibility(View.GONE);
+        clearRecent.setContentDescription("Clear recent apps");
+        clearRecent.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmClearRecent(); }
+        });
+        top.addView(clearRecent, new LinearLayout.LayoutParams(-2, Ui.dp(this, 32)));
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         search = new EditText(this);
         search.setHint("Search apps");
         search.setHintTextColor(Ui.TEXT2);
@@ -168,7 +211,7 @@ public class MainActivity extends BaseActivity {
                     panelW = pw;
                     panelH = ph;
                     panel.setLayoutParams(lp);
-                    panel.post(new Runnable() { @Override public void run() { buildGrid(true); } });
+                    panel.post(new Runnable() { @Override public void run() { buildGrid(true, true); } });
                 }
             }
         });
@@ -179,7 +222,7 @@ public class MainActivity extends BaseActivity {
         Shizuku.addRequestPermissionResultListener(permissionResult);
         Diag.restoreCrash(this);
         Diag.installCrashHandler(this);
-        loadApps();
+        scanApps();
     }
 
     private Drawable tinted(int res) {
@@ -190,15 +233,75 @@ public class MainActivity extends BaseActivity {
         return d;
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        f.addDataScheme("package");
+        registerReceiver(packageReceiver, f);   // only while visible: no background service, no polling
+    }
+
+    @Override protected void onStop() {
+        try { unregisterReceiver(packageReceiver); } catch (RuntimeException ignored) { }
+        handler.removeCallbacks(scanLater);
+        super.onStop();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         refreshStatus();
+        Appearance.load(this);
+        if (Appearance.opacity != appliedOpacity || Appearance.accentIndex != appliedAccent) {
+            Ui.refreshPalette();
+            recreate();   // Appearance changed in Settings
+            return;
+        }
+        checkPackageChanges();
+        if (tab != 0) filter(true);  // Recent / Favourites may have changed while a hosted app was open
+    }
+
+    private void scheduleScan() {
+        handler.removeCallbacks(scanLater);
+        handler.postDelayed(scanLater, 650);   // debounce bursts of broadcasts
+    }
+
+    /** Cheap foreground check: asks Android only what changed since last time; no scan when nothing did. */
+    private void checkPackageChanges() {
+        try {
+            android.content.pm.ChangedPackages cp = getPackageManager().getChangedPackages((int) pkgSeq);
+            if (cp != null) {
+                pkgSeq = cp.getSequenceNumber();
+                if (!cp.getPackageNames().isEmpty()) scheduleScan();
+            }
+        } catch (RuntimeException e) {
+            scheduleScan();
+        }
+    }
+
+    private void selectTab(int t) {
+        tab = t;
+        for (int i = 0; i < 3; i++) tabViews[i].setSelected(i == t);
+        clearRecent.setVisibility(t == 2 ? View.VISIBLE : View.GONE);
+        filter(false);
+    }
+
+    private void confirmClearRecent() {
+        Ui.dialog(this, "Clear recent apps?", "This only empties the Recent list. Apps and their settings are not touched.",
+                new String[]{"Clear", "Cancel"},
+                new Runnable[]{new Runnable() { @Override public void run() {
+                    Prefs.get(MainActivity.this).edit().remove("g.recent").apply();
+                    filter(false);
+                } }, null}, -1);
     }
 
     @Override protected void onDestroy() {
         Shizuku.removeBinderReceivedListener(binderReceived);
         Shizuku.removeBinderDeadListener(binderDead);
         Shizuku.removeRequestPermissionResultListener(permissionResult);
+        handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
@@ -254,61 +357,144 @@ public class MainActivity extends BaseActivity {
         startActivity(new Intent(this, HostActivity.class).putExtra(HostActivity.EXTRA_COMPONENT, app.component));
     }
 
-    /** Long press (or press-and-hold with the air mouse): per-app recovery without launching the app. */
+    /** Long press (or press-and-hold with the air mouse): favourites, presets and per-app recovery. */
     private void menuFor(final App app) {
-        Ui.dialog(this, app.label, "Window size recovery for this app.",
-                new String[]{"Open", "Reset window size to " + Prefs.DEFAULT_PERCENT + "%", "Cancel"},
-                new Runnable[]{
-                        new Runnable() { @Override public void run() { open(app); } },
-                        new Runnable() { @Override public void run() {
-                            Prefs.resetSize(MainActivity.this, app.component);
-                            Toast.makeText(MainActivity.this, "Window size reset to " + Prefs.DEFAULT_PERCENT + "%",
-                                    Toast.LENGTH_SHORT).show();
-                        } },
-                        null}, -1);
+        final List<String> favs = AppLists.parse(Prefs.safeString(Prefs.get(this), "g.favs"));
+        final boolean isFav = favs.contains(app.component);
+        final List<Presets.Preset> presets = Presets.parse(Prefs.safeString(Prefs.get(this), app.component + "/presets"), null);
+        List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        labels.add("Open");
+        actions.add(new Runnable() { @Override public void run() { open(app); } });
+        labels.add(isFav ? "Remove from Favourites" : "Add to Favourites");
+        actions.add(new Runnable() { @Override public void run() {
+            List<String> l = AppLists.parse(Prefs.safeString(Prefs.get(MainActivity.this), "g.favs"));
+            AppLists.toggleFavourite(l, app.component);
+            Prefs.get(MainActivity.this).edit().putString("g.favs", AppLists.serialize(l)).apply();
+            filter(true);
+        } });
+        if (!presets.isEmpty()) {
+            labels.add("Open with preset…");
+            actions.add(new Runnable() { @Override public void run() { presetMenu(app, presets); } });
+        }
+        labels.add("Reset window size to " + Prefs.DEFAULT_PERCENT + "%");
+        actions.add(new Runnable() { @Override public void run() {
+            Prefs.initializeApp(Prefs.get(MainActivity.this), app.component);
+            Prefs.resetSize(MainActivity.this, app.component);   // exactly 75%; presets are never touched
+            Toast.makeText(MainActivity.this, "Window size reset to " + Prefs.DEFAULT_PERCENT + "%", Toast.LENGTH_SHORT).show();
+        } });
+        labels.add("Cancel");
+        actions.add(null);
+        Ui.dialog(this, app.label, "Favourites, presets and window size recovery.",
+                labels.toArray(new String[0]), actions.toArray(new Runnable[0]), -1);
     }
 
-    private void loadApps() {
+    private void presetMenu(final App app, final List<Presets.Preset> presets) {
+        String[] labels = new String[presets.size() + 1];
+        Runnable[] actions = new Runnable[presets.size() + 1];
+        for (int i = 0; i < presets.size(); i++) {
+            final Presets.Preset p = presets.get(i);
+            labels[i] = p.name;
+            actions[i] = new Runnable() { @Override public void run() {
+                Prefs.initializeApp(Prefs.get(MainActivity.this), app.component);
+                // Writes the preset into this app's saved window settings, then opens it (no input settings involved).
+                Prefs.get(MainActivity.this).edit()
+                        .putInt(app.component + "/w", p.rw).putInt(app.component + "/h", p.rh).putInt(app.component + "/percent", p.pct)
+                        .putFloat(app.component + "/px", p.px).putFloat(app.component + "/py", p.py)
+                        .putInt(app.component + "/dmode", p.dmode).putInt(app.component + "/dval", p.dval)
+                        .putBoolean(app.component + "/scale", p.dmode != Density.ORIGINAL).apply();
+                open(app);
+            } };
+        }
+        labels[presets.size()] = "Cancel";
+        Ui.dialog(this, "Open with preset", app.label, labels, actions, -1);
+    }
+
+    /**
+     * Background scan: lists launcher apps, merges with what is already shown (unchanged apps keep their icon and
+     * cell), decodes icons only for new or updated apps, and touches the UI only if something actually changed.
+     */
+    private void scanApps() {
+        if (scanning) { rescan = true; return; }
+        scanning = true;
+        final List<LibraryMerge.Entry> before = new ArrayList<>(entries);
         final int px = Math.min(128, Math.max(72, Ui.dp(this, 54)));
         new Thread(new Runnable() {
             @Override public void run() {
                 PackageManager pm = getPackageManager();
                 Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-                final List<App> found = new ArrayList<>();
+                java.util.Map<String, ResolveInfo> infos = new java.util.HashMap<>();
+                java.util.Map<String, Long> times = new java.util.HashMap<>();
+                List<LibraryMerge.Entry> scanned = new ArrayList<>();
                 for (ResolveInfo info : pm.queryIntentActivities(intent, 0)) {
                     String pkg = info.activityInfo.packageName;
                     if (pkg.equals(getPackageName())) continue;
-                    App app = new App();
-                    app.label = info.loadLabel(pm).toString();
-                    app.lower = app.label.toLowerCase(Locale.getDefault());
-                    app.component = new ComponentName(pkg, info.activityInfo.name).flattenToString();
-                    app.icon = AppIcons.circle(info.loadIcon(pm), px); // rendered once, reused while scrolling
-                    found.add(app);
+                    String comp = new ComponentName(pkg, info.activityInfo.name).flattenToString();
+                    Long t = times.get(pkg);
+                    if (t == null) {
+                        try { t = pm.getPackageInfo(pkg, 0).lastUpdateTime; } catch (Exception e) { t = 0L; }
+                        times.put(pkg, t);
+                    }
+                    infos.put(comp, info);
+                    scanned.add(new LibraryMerge.Entry(comp, info.loadLabel(pm).toString(), t, null));
                 }
-                Collections.sort(found, new Comparator<App>() {
-                    @Override public int compare(App a, App b) { return a.lower.compareTo(b.lower); }
-                });
+                final LibraryMerge.Result r = LibraryMerge.merge(before, scanned);
+                if (r.changed) {
+                    for (LibraryMerge.Entry e : r.list) {
+                        if (e.tag != null) continue;
+                        App app = new App();
+                        app.label = e.label;
+                        app.lower = e.label.toLowerCase(Locale.getDefault());
+                        app.component = e.component;
+                        app.updated = e.updated;
+                        app.icon = AppIcons.circle(infos.get(e.component).loadIcon(pm), px);
+                        e.tag = app;
+                    }
+                }
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        all.clear();
-                        all.addAll(found);
-                        filter();
+                        scanning = false;
+                        if (r.changed && !isDestroyed()) {
+                            entries.clear();
+                            entries.addAll(r.list);
+                            all.clear();
+                            for (LibraryMerge.Entry e : entries) all.add((App) e.tag);
+                            if (Diag.enabled) Diag.add("LIB  refresh +" + r.added + " -" + r.removed + " ~" + r.updated);
+                            filter(true);
+                        }
+                        if (rescan) { rescan = false; scheduleScan(); }
                     }
                 });
             }
         }).start();
     }
 
-    private void filter() {
+    private void filter() { filter(false); }
+
+    /** Applies the current tab and search text. keepScroll: a refresh, not a new query. */
+    private void filter(boolean keepScroll) {
         String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
+        List<App> source = new ArrayList<>();
+        if (tab == 0) source.addAll(all);
+        else {
+            // saved lists are filtered against installed apps at display time, never pruned (a temporary uninstall keeps them)
+            List<String> ids = AppLists.parse(Prefs.safeString(Prefs.get(this), tab == 1 ? "g.favs" : "g.recent"));
+            for (LibraryMerge.Entry e : LibraryMerge.select(ids, entries)) source.add((App) e.tag);
+            if (tab == 1) Collections.sort(source, new Comparator<App>() {
+                @Override public int compare(App a, App b) { return a.lower.compareTo(b.lower); }
+            });
+        }
         shown.clear();
-        for (App app : all) if (app.lower.contains(q)) shown.add(app);
-        buildGrid(false);
+        for (App app : source) if (app.lower.contains(q)) shown.add(app);
+        buildGrid(false, keepScroll);
     }
 
     /** Lays the cells out in rows. Cells are built once per app and only re-parented afterwards. */
-    private void buildGrid(boolean sizeChanged) {
+    private void buildGrid(boolean sizeChanged, boolean keepScroll) {
         if (panelW <= 0 || panelH <= 0) return;
+        final int scrollY = keepScroll ? scroll.getScrollY() : 0;
+        View f = getCurrentFocus();
+        final Object focusKey = f != null && f.getTag() instanceof String && gridBox.indexOfChild((View) f.getParent()) >= 0 ? f.getTag() : null;
         float d = getResources().getDisplayMetrics().density;
         int gridW = panelW - 2 * Ui.dp(this, Ui.PAD_PANEL);
         int newCols = Math.max(4, Math.min(TARGET_COLS, (int) (gridW / (86 * d))));
@@ -336,7 +522,17 @@ public class MainActivity extends BaseActivity {
             row.addView(app.cell, new LinearLayout.LayoutParams(0, cellH, 1f));
         }
         if (row != null) for (int k = shown.size() % cols; k != 0 && k < cols; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, cellH, 1f));
-        scroll.scrollTo(0, 0);
+        if (shown.isEmpty()) {
+            TextView empty = Ui.note(this, tab == 1 ? "No favourites yet. Long-press an app and choose Add to Favourites."
+                    : tab == 2 ? "No recent apps yet. Apps you open appear here." : "No apps found.");
+            empty.setPadding(Ui.dp(this, 8), Ui.dp(this, 16), 0, 0);
+            gridBox.addView(empty, Ui.fill());
+        }
+        final int fy = scrollY;
+        scroll.post(new Runnable() { @Override public void run() {
+            scroll.scrollTo(0, fy);
+            if (focusKey != null) for (App a : shown) if (a.cell != null && focusKey.equals(a.component)) { a.cell.requestFocus(); break; }
+        } });
     }
 
     private View makeCell(final App app) {
@@ -345,6 +541,7 @@ public class MainActivity extends BaseActivity {
         item.setGravity(Gravity.CENTER_HORIZONTAL);
         item.setPadding(Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 3));
         item.setBackground(Ui.control(this, Ui.R_TILE, false, 0)); // transparent idle; subtle hover; white focus ring
+        item.setTag(app.component);
         item.setFocusable(true);
         item.setClickable(true);
         item.setLongClickable(true);

@@ -11,3 +11,6 @@ local.properties
 *.pem
 .env
 .env.*
+
+# macOS Finder metadata
+.DS_Store

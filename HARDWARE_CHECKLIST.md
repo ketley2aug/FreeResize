@@ -66,3 +66,25 @@ Mark PASS / FAIL / NOT TESTED. Nothing below has been verified yet.
 ## Diagnostics
 - Record, clear, export, share, capture focus state
 - Log contains GEOM / INSETS / IMMERSIVE / POS / LIB lines; no typed text
+
+
+# v1.5 additions (all untested)
+## Install and visual
+- [ ] Installs over v1.4, settings kept. [ ] Panel readable at 97%; General/Portrait/Landscape each on one line; main panel no scrolling.
+## Library
+- [ ] Tabs work; hover, D-pad, drag-scroll, search still fine; no first-icon highlight bug.
+- [ ] Add/Remove favourite persists after restart. [ ] Recent: order, no duplicates, only after successful launch; Clear + confirm.
+## Automatic refresh
+- [ ] 1 Install an app while FreeSize runs. [ ] 2 Return: it appears. [ ] 3 Uninstall: it disappears.
+- [ ] 4 Update an app: entry/icon/label correct, not removed. [ ] 5 Favourites, Recents, search still work. [ ] 6 No restart needed.
+## Custom ratios
+- [ ] Editor; invalid/duplicate rejected; Apply, Save, Edit, Delete; reusable in another app; delete keeps app's ratio.
+## Scaling
+- [ ] Automatic = old Scale ON; Original = old Scale OFF; Custom applies on release; window never moves/resizes; Reset scaling.
+## Presets
+- [ ] Save, Apply (single resize), Update, Rename, Delete; Open with preset; "Reset all sizes" leaves presets.
+## Appearance / defaults
+- [ ] Opacity preview and slider; six accents; Close App stays red; Reset appearance.
+- [ ] Defaults affect only never-opened apps; Restore factory defaults.
+## Regression
+- [ ] Hotspot, remote shortcut, Back, Immersive, input profiles, fullscreen warning dialog.

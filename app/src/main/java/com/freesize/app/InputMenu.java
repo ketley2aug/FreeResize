@@ -112,7 +112,7 @@ final class InputMenu extends Overlay {
         });
         View reset = Ui.button(c, "Reset input settings", R.drawable.ic_restart, false);
         reset.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { host.config().reset(); changed(); }
+            @Override public void onClick(View v) { host.resetInput(); changed(); }
         });
         acts.addView(capture, Ui.weight(c, 1f, 3));
         acts.addView(reset, Ui.weight(c, 1f, 3));
