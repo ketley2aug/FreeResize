@@ -4,14 +4,14 @@ FreeSize opens an installed Android app in a resizable window on a black backgro
 
 ## Download and compatibility
 
-[Download v1.4](https://github.com/ketley2aug/FreeResize/releases/tag/v1.4). Use the release APK, not a CI TEST ONLY artifact. Android 13+ and Shizuku 13+ required. Tested on VITURE Pro Neckband (Android 13), with Bluetooth air mouse and keyboard; other devices are unverified. The CI-built v1.4 passed 23/23 owner hardware tests. See [validation](docs/CI-VALIDATION-v1.4.md).
-
-SHA-256 of original v1.4 release APK: `b3f9a09dcb8e9ec079563a283e87bae35f8dd88a1c4f541b673b9f38fcd083b9`.
+[Download v1.5](https://github.com/ketley2aug/FreeResize/releases/tag/v1.5). Use the official release APK, not a CI TEST ONLY artifact. Android 13+ and Shizuku 13+ required. Tested on VITURE Pro Neckband (Android 13), with XREAL glasses, Bluetooth air mouse and keyboard. Other devices are unverified. See [v1.5 validation](docs/CI-VALIDATION-v1.5.md). Verify the APK using SHA256SUMS.txt attached to the release.
 
 ## Features
 
 - 30–100% window size, 12 aspect ratios and per-app settings.
 - Window positioning presets and sliders; text/icon scaling.
+- Custom ratios, density scaling, per-app presets, appearance and new-app defaults.
+- Favourites, Recent and automatic app-library refresh.
 - Compact 11×5 app library and frosted-style controls.
 - Mouse, keyboard and D-pad forwarding; configurable input profiles.
 - Optional corner hotspot and remote menu shortcut.
@@ -51,15 +51,15 @@ your touches to it.
 
 ## Known Neckband limitations
 
-Physical Home may require clicking the black area first. Bottom navigation space may remain reserved even at 100% size. Remote shortcut recognition varies by device. Newly installed apps may require restarting FreeSize to appear in the library. This is a single hosted-app resizer, not a spatial multi-window or head-tracking system.
+Physical Home may require clicking the black area first. Bottom navigation space may remain reserved even at 100% size. Remote shortcut recognition varies by device. This is a single hosted-app resizer, not a spatial multi-window or head-tracking system.
 
 ## Privacy and permissions
 
-Shizuku grants shell-level capabilities for virtual displays, app launching and input forwarding. Only grant permission if you trust the app. The v1.4 manifest does not request INTERNET permission. Optional diagnostic logging is off by default; exported logs can contain device names, app identifiers, input event metadata and crash details. Review before sharing. Typed printing characters are intentionally hidden in diagnostic logs. Hosted apps have their own privacy policies. Stop Shizuku or revoke FreeSize permission when not needed.
+Shizuku grants shell-level capabilities for virtual displays, app launching and input forwarding. Only grant permission if you trust the app. The v1.5 manifest does not request INTERNET permission. Optional diagnostic logging is off by default; exported logs can contain device names, app identifiers, input event metadata and crash details. Review before sharing. Typed printing characters are intentionally hidden in diagnostic logs. Hosted apps have their own privacy policies. Stop Shizuku or revoke FreeSize permission when not needed.
 
 ## Build and development
 
-See [CI validation and build handoff](docs/CI-VALIDATION-v1.4.md). CI uses pinned Shizuku/framework revisions and disposable test signing by default. Do not install test-key APKs over the official release. Gradle configuration is unverified. Keep all signing keys outside Git. Historical tags are imported snapshots; main is the stable baseline and milestone-e is development.
+See [CI validation and build handoff](docs/CI-VALIDATION-v1.4.md). CI uses pinned Shizuku/framework revisions and disposable test signing by default. Do not install test-key APKs over the official release. Gradle configuration is unverified. Keep all signing keys outside Git. Historical tags are imported snapshots; main is the stable branch.
 
 ## Licensing
 
