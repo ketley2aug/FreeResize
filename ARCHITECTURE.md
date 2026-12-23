@@ -1,6 +1,6 @@
 # FreeSize 2 development audit
 
-Baseline main and v1.5 coincide at 10ecbaa. Installed Android 13 V1231 code 6 matches the official certificate. A copy of the installed APK is held outside Git. Keep stable installed and return to it from the launcher for rollback. No data downgrade is required.
+Baseline main and v1.5 coincide at 10ecbaa. Installed Android 13 V1231 code 6 matches the official certificate. A copy of the installed APK is held outside Git. Dev is isolated. The official beta replaces v1.5 in place. Android may reject a downgrade, so do not assume lossless rollback.
 
 The device advertises a built-in 1080p display at 120/60/48 Hz and external HDMI at 90/60 Hz (90 active), default density 240. Display IDs are runtime values. Activity Manager supports targeted launch. Shizuku server is running and stable has permission. Chrome and Discord are installed.
 

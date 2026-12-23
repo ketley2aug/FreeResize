@@ -1,4 +1,6 @@
-# Development limitations
+# FreeSize 2.0.0-beta.1 limitations
+
+> **Thermal warning.** The Neckband reported severe throttling and a skin sensor reading near 55 °C during three-window media activity at 1920 × 2160. Avoid this workload. Stop use if hot and let the device cool. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) remains unresolved.
 
 * Android can redirect a launch, restrict multiple resumed activities, pause media, move a pre-existing task, or block capture of protected content. A successful launch command cannot prove correct rendering. No DRM workarounds. Only one activity per package is offered. Restart uses Android's package stop and relaunch and can interrupt other activity in that package.
 * Android 13 sometimes delivers keys to a virtual display before the host sees them. Physical Home, Back, learned shortcuts, keyboard and media handling need device-specific checks. A system navigation strip can reduce the usable viewport.

@@ -1,4 +1,8 @@
-# FreeSize project status - v1.5
+# FreeSize v2.0.0-beta.1
+
+Public beta only. [Thermal investigation](https://github.com/ketley2aug/FreeResize/issues/10) blocks stable release. See [validation](HARDWARE-VALIDATION.md) and [progress](PROGRESS.md).
+
+## Historical status • v1.5
 
 Package com.freesize.app, versionName 1.5, versionCode 6, same signing certificate as v1.4 (SHA-256 65639e5306e5...2c16c6).
 

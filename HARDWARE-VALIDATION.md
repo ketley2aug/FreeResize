@@ -45,3 +45,11 @@ Dev APK SHA-256 `456e5a20db158a64139818aef89f95c2be64d8931ed4b2426b1a5b3aeeda6eb
 The planned five-minute three-app run ended early. At the four-minute sample Android thermal status rose from 0 to 3 (severe). The thermal service subsequently reported a skin sensor near 55 °C. The Dev host was stopped via ADB and all three displays and active media tracks disappeared. This is not a stable-run pass. The device had already been in use before sampling. The data does not identify the cause or establish that the border or host caused the heating.
 
 [Aggregate samples](docs/v2/thermal-sample.txt) show the same three task IDs and displays through all 17 observations. Host PSS ranged from 99,878 to 107,583 KiB. At least two layers advanced each sampling interval. A hosted UID had an active media track at 15 of 17 observations. No claim of continuous playback, audible output, synchronization, decoder quality or audio focus follows from this telemetry. Repeat under controlled conditions after cooling, starting with a light baseline. Do not repeat the high-load configuration while severe status persists.
+
+## Beta.1 release preparation
+
+The wearer accepted the latest Dev UI, separate menus, optional outlines and overall multi-app experience. The five physical mode reports above remain specific to Dev. No claims of new physical modes, all-app compatibility, sustained safety or official in-place installation are inferred.
+
+The only app changes after 879d0c5 are the version strings in the package, settings and diagnostics. The manifest, preference schema and native input router match v1.5. The local production-package build reports com.freesize.app, 2.0.0-beta.1, code 7, minimum API 33 and target 35. The four legacy suites, 2,160 layout cases and 2,160 placement cases passed again.
+
+The isolated Android 13 upgrade fixture passed seed, baseline reread, code 6 → 7 update with the beta metadata, and restart. It uses a disposable certificate and a separate test-only package. No official app was removed, overwritten or cleared. High-load testing was excluded. [Thermal issue #10](https://github.com/ketley2aug/FreeResize/issues/10) remains open. The earlier return to thermal status 0 after stopping Dev is evidence of recovery only.

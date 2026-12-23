@@ -23,3 +23,7 @@ Five modes reported physically tested on two models, recorded in HARDWARE-VALIDA
 ## Position and border checkpoint
 
 Window position and Workspace separated. Default transient borders and optional persistent outlines installed on Dev. See HARDWARE-VALIDATION.md for measured results and the early thermal stop. Both Dev and stable remain installed. Four legacy suites, 4,320 combined JVM layout and placement cases, the isolated code 6 → 7 update and Dev update passed. Official signing remains gated. Do not resume the heavy workload automatically. Investigate thermal behavior from a cooled baseline, then complete wearer checks. No main merge, release, tag or cleanup authorized.
+
+## v2.0.0-beta.1
+
+The wearer approved the revised UI and overall experience for a public beta only. This supersedes the previous hold on beta preparation. Stable publication remains blocked by issue #10. Issue #11 tracks additional regression work. All local JVM suites and the isolated Android upgrade fixture passed with beta metadata. Production signing uses the existing protected workflow on milestone-e. Preserve main and the v1.5 release. See docs/v2/RELEASE.md for the release text. Verify GitHub publication and downloaded assets before any cleanup, which requires separate user confirmation.
