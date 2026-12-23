@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manual build without Gradle. Output: $WORK/build/FreeSize.apk
-# Needs: JDK 17+, aapt2, aidl, dalvik-exchange (Ubuntu: aapt aidl dalvik-exchange zipalign apksigner),
+# Needs: JDK 17+, aapt2, aidl, D8 (Ubuntu: aapt aidl D8 zipalign apksigner),
 #        python3, git, curl, and the signing key: KEYSTORE=/path/freesize-debug.keystore (alias debug, pass android).
 set -e
 R=$(cd "$(dirname "$0")/.." && pwd); W=${WORK:-$R/.work}; B=$W/build; P=$R/app/src/main
@@ -29,9 +29,10 @@ fi
 aapt2 compile --dir $P/res -o $B/res.zip
 aapt2 link "${EXTRA[@]}" -I "$W/android-33.jar" --java $B/gen --manifest $B/AndroidManifest.xml -o $B/unaligned.apk $B/res.zip
 javac -nowarn --release 8 -classpath $J -d $B/classes $(find $P/java $B/gen $B/shizuku -name '*.java')
-command -v d8 >/dev/null || { echo "Android SDK D8 required"; exit 1; }
+DEX=(d8)
+if [ -n "${R8_JAR:-}" ]; then DEX=(java -cp "$R8_JAR" com.android.tools.r8.D8); fi
     (cd "$B/classes" && jar cf "$B/classes.jar" .)
-    d8 --min-api 33 --lib "$J" --output "$B" "$B/classes.jar"
+"${DEX[@]}" --min-api 33 --lib "$J" --output "$B" "$B/classes.jar"
 (cd $B && zip -q unaligned.apk classes.dex)
 zipalign -f -p 4 $B/unaligned.apk $B/aligned.apk
 apksigner sign --ks "$KS" --ks-pass pass:android --out $B/FreeSize.apk $B/aligned.apk
