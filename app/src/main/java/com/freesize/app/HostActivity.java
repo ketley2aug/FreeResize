@@ -35,7 +35,7 @@ import java.util.concurrent.Executors;
 import rikka.shizuku.Shizuku;
 
 /** Black stage with the target app drawn in a resizable window in the middle. */
-public class HostActivity extends BaseActivity implements SurfaceHolder.Callback {
+public class HostActivity extends BaseActivity {
     static final String EXTRA_COMPONENT = "component";
     private static final String TAG = "FreeSize";
 
@@ -58,8 +58,8 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
 
     private IResizeService service;
     private Shizuku.UserServiceArgs serviceArgs;
-    private boolean surfaceReady;
-    private boolean displayCreated; // only touched on the main thread
+
+    private boolean displayCreated;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final InputConfig cfg = new InputConfig();
@@ -97,10 +97,9 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
-            service = IResizeService.Stub.asInterface(binder);
-            Diag.add("HOST service connected");
-            pushDiag();
-            syncDisplay();
+            factory=IResizeService.Stub.asInterface(binder);
+            Diag.add("HOST shell connected");
+            for(Slot slot:slots)slot.sync();
         }
 
         @Override
@@ -118,64 +117,31 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         Prefs.migrate(this);
         Shortcuts.load(this);
         prefs = Prefs.get(this);
-        Prefs.initializeApp(prefs, component);
-        // Apps without stored settings follow the configurable defaults (factory: 75% / 16:9 / Center / Automatic)
-        int[] defRatio = Prefs.defRatio(prefs);
-        ratioW = Prefs.safeInt(prefs, component + "/w", defRatio[0]);
-        ratioH = Prefs.safeInt(prefs, component + "/h", defRatio[1]);
-        if (!(ratioW == 0 && ratioH == 0) && Ratios.validate(ratioW, ratioH) != null) { ratioW = defRatio[0]; ratioH = defRatio[1]; }
-        percent = Math.max(Sizing.MIN_PERCENT, Math.min(Sizing.MAX_PERCENT, Prefs.safeInt(prefs, component + "/percent", Prefs.defPercent(prefs))));
-        posX = Prefs.getPos(prefs, component, true);
-        posY = Prefs.getPos(prefs, component, false);
-        try {
-            ActivityInfo ai = getPackageManager().getActivityInfo(
-                    ComponentName.unflattenFromString(component), 0);
-            appLabel = ai.loadLabel(getPackageManager()).toString();
-            appIcon = ai.loadIcon(getPackageManager());
-        } catch (Exception e) {
-            appLabel = component;
-        }
-        dmode = Prefs.appDMode(prefs, component);
-        dval = Prefs.appDVal(prefs, component);
-        cfg.load(prefs, component);
-        // a never-configured app starts from the default input profile / D-pad mode (InputConfig itself is unchanged)
-        if (!prefs.contains(component + "/in.profile")) cfg.profile = Prefs.defProfile(prefs);
-        if (!prefs.contains(component + "/in.dpad")) cfg.dpad = Prefs.defDpad(prefs);
-        router = new InputRouter(this);
         Diag.restoreCrash(this);
         Diag.installCrashHandler(this);
 
         stage = new FrameLayout(this);
         stage.setBackgroundColor(Color.BLACK);
 
-        surfaceView = new SurfaceView(this);
-        surfaceView.getHolder().addCallback(this);
-        surfaceView.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                pointer(event);
-                return true;
+        mode=prefs.getInt("ws.mode",0);
+        borderMode=prefs.getInt("ws.borders",WindowPlacement.POSITIONING);
+        bars=new Bars();
+        stage.addView(bars,new FrameLayout.LayoutParams(-1,-1));
+        stage.setMotionEventSplittingEnabled(false);
+        stage.setOnTouchListener(this::background);
+        String first=component;
+        int x=prefs.getInt("ws.x",0),y=prefs.getInt("ws.y",0);
+        if(getIntent().getBooleanExtra("restore",false) || state!=null){
+            for(String saved:AppLists.parse(Prefs.safeString(prefs,"ws.ids"))){
+                if(slots.size()==3)break;
+                ComponentName cn=ComponentName.unflattenFromString(saved);
+                try{if(cn!=null && getPackageManager().getActivityInfo(cn,0).exported)add(saved);}
+                catch(Exception e){Diag.err("restore",e);}
             }
-        });
-        // Hover, scroll and mouse button press/release arrive as generic motion events.
-        surfaceView.setOnGenericMotionListener(new View.OnGenericMotionListener() {
-            @Override
-            public boolean onGenericMotion(View v, MotionEvent event) {
-                if ((event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0) return false;
-                pointer(event);
-                return true;
-            }
-        });
-        stage.addView(surfaceView, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
-
-        // Touches on the window are consumed above, so this only fires on the black area.
-        stage.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                showMenu("black-area long press");
-                return true;
-            }
-        });
+        }
+        boolean restoring=!slots.isEmpty();
+        add(first);
+        if(restoring){canvas.panX=x;canvas.panY=y;Diag.add("Restoring workspace");}
 
         menu = new ControlPanel(this);
         stage.addView(menu.view, new FrameLayout.LayoutParams(-1, -1));
@@ -223,6 +189,8 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
             }
         });
         setContentView(stage);
+        watch=new DisplayWatch(this,()->stage.post(this::applySize));
+        Diag.add("HOST start Shizuku permission="+Shizuku.checkSelfPermission());
         applyBars();
 
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -234,7 +202,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 new ComponentName(getPackageName(), ResizeService.class.getName()))
                 .daemon(false)
                 .processNameSuffix("resize")
-                .version(3);
+                .version(4);
         try {
             Shizuku.bindUserService(serviceArgs, connection);
         } catch (RuntimeException e) {
@@ -253,6 +221,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         super.onWindowFocusChanged(hasFocus);
         Diag.add("HOST window focus=" + hasFocus);
         if (!hasFocus) {
+            stopPan();
             cancelInput();
         }
     }
@@ -334,7 +303,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 .apply();
         applySize();
         logGeometry("window changed");
-        syncDisplay(); // Automatic density follows the window size
+
     }
 
     /** Density mode change: never touches window size or position. Also keeps the v1.4 /scale boolean for downgrades. */
@@ -346,7 +315,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 .putInt(component + "/dval", dval)
                 .putBoolean(component + "/scale", dmode != Density.ORIGINAL)
                 .apply();
-        syncDisplay();
+        applySize();
     }
 
     /** Applies a saved preset: size, ratio, position and scaling in one step, with one virtual-display resize. */
@@ -366,7 +335,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 applySize();
                 logGeometry("preset applied");
                 Diag.add("PRESET applied " + p.pct + "% " + p.rw + ":" + p.rh + " pos=" + posX + "," + posY + " " + Density.modeName(dmode));
-                syncDisplay();
+
             }
         });
     }
@@ -413,30 +382,484 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
      * Resizes AND positions the on-screen view; surfaceChanged then resizes the virtual display. Touch coordinates
      * reach us relative to this view, so a different origin never changes what the hosted app receives.
      */
-    private void applySize() {
-        int aw = availableWidth(), ah = availableHeight();
-        if (aw <= 0 || ah <= 0) return;
-        int[] size = windowSize(percent);
-        int[] o = Position.origin(aw, ah, size[0], size[1], posX, posY);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surfaceView.getLayoutParams();
-        if (lp.width != size[0] || lp.height != size[1] || lp.leftMargin != o[0] || lp.topMargin != o[1]) {
-            lp.width = size[0];
-            lp.height = size[1];
-            lp.leftMargin = o[0];
-            lp.topMargin = o[1];
-            lp.gravity = Gravity.TOP | Gravity.LEFT;
-            cancelInput(); // geometry changed: finish any gesture in progress so nothing is left pressed
-            surfaceView.setLayoutParams(lp);
-            logGeometry("layout");
+    private DisplayWatch watch;
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        Diag.add("MEMORY pressure="+level+" sessions="+slots.size());
+    }
+    private IResizeService factory;
+    private final java.util.ArrayList<Slot> slots=new java.util.ArrayList<>();
+    private Slot active;
+    private final Workspace canvas=new Workspace();
+    private boolean fit, editing;
+    private Slot maximized;
+    private int mode;
+    private final class Slot implements SurfaceHolder.Callback {
+        final String id;
+        final SurfaceView view=new SurfaceView(HostActivity.this);
+        final Workspace.Box box=new Workspace.Box(1,1);
+        IResizeService endpoint;
+        int dpi, display=-1;
+        boolean created,ready;
+        volatile boolean closed;
+
+        Slot(String id){
+            this.id=id;
+            Prefs.initializeApp(prefs,id);
+            box.x=prefs.getInt(id+"/canvasX",slots.size()*availableWidth());
+            box.y=prefs.getInt(id+"/canvasY",0);
+            view.setPivotX(0);view.setPivotY(0);
+            view.getHolder().addCallback(this);
+            view.setOnTouchListener((v,e)->{
+                if(editing)return move(this,e);
+                if(e.getActionMasked()==MotionEvent.ACTION_DOWN) select(this);
+                if(active==this)pointer(e);
+                return true;
+            });
+            view.setOnGenericMotionListener((v,e)->{
+                if(editing || (e.getSource() & InputDevice.SOURCE_CLASS_POINTER)==0)return false;
+                if(e.getActionMasked()==MotionEvent.ACTION_SCROLL)select(this);
+                if(active==this)pointer(e);
+                else if(display>=0 && Prefs.safeInt(prefs,id+"/in.profile",InputConfig.TOUCH)!=InputConfig.TOUCH)
+                    forward(e,endpoint);
+                return true;
+            });
+        }
+
+        void sync(){
+            if(closed || !ready || factory==null || isFinishing())return;
+            SurfaceHolder holder=view.getHolder();
+            int w=box.w,h=box.h,d=dpi;
+            if(w<2 || h<2 || holder.getSurfaceFrame().width()!=w || holder.getSurfaceFrame().height()!=h)return;
+            try {
+                if(endpoint==null){
+                    endpoint=IResizeService.Stub.asInterface(factory.openSession());
+                    endpoint.setDiag(Diag.enabled);
+                }
+            }catch(Exception e){failed(e.toString());return;}
+            boolean first=!created, focus=ownFocus();
+            created=true;
+            if(active==this)service=endpoint;
+            worker.execute(()->{
+                if(closed)return;
+                try{
+                    if(first){
+                        int result=endpoint.createDisplay(holder.getSurface(),w,h,d,focus);
+                        if(closed)return;
+                        String error=endpoint.launch(id,false);
+                        handler.post(()->{
+                            if(closed)return;
+                            if(error!=null){failed(error);return;}
+                            display=result;
+                            if(active==this){displayCreated=true;targetDisplay=result;}
+                            recordRecent(id);
+                            Diag.add("SESSION ready display="+display);
+                        });
+                    }else{
+                        endpoint.resizeDisplay(w,h,d);
+                        endpoint.setSurface(holder.getSurface());
+                    }
+                }catch(Exception e){handler.post(()->failed(e.toString()));}
+            });
+        }
+        void failed(String error){
+            if(closed)return;
+            Diag.add("SESSION failure "+error);
+            Toast.makeText(HostActivity.this,"Unable to host app. Check diagnostics.",Toast.LENGTH_LONG).show();
+            close(this);
+        }
+        public void surfaceCreated(SurfaceHolder holder){Diag.add("Surface created");}
+        public void surfaceChanged(SurfaceHolder holder,int f,int w,int h){ready=true;sync();}
+        public void surfaceDestroyed(SurfaceHolder holder){
+            ready=false;
+            if(active==this)cancelInput();
+            if(!closed && endpoint!=null)worker.execute(()->{
+                try{endpoint.setSurface(null);}catch(RemoteException e){Diag.err("detach",e);}
+            });
+        }
+        void dispose(){
+            closed=true;
+            view.getHolder().removeCallback(this);
+            stage.removeView(view);
+            if(endpoint!=null)worker.execute(()->{
+                try{endpoint.releaseDisplay();}catch(RemoteException e){Diag.err("release",e);}
+            });
         }
     }
+
+    private void select(Slot s){
+        if(active==s)return;
+        if(active!=null)cancelInput();
+        if(menu!=null)menu.cancelPending();
+        if(scalingPanel!=null)scalingPanel.cancelPending();
+        active=s;
+        component=s.id;
+        service=s.endpoint;
+        surfaceView=s.view;
+        targetDisplay=s.display;
+        displayCreated=s.display>=0;
+        appIcon=null;
+        cfg.reset();
+        loadProfile();
+        Diag.add("FOCUS "+targetDisplay);
+    }
+
+    private void add(String id){
+        ComponentName cn=ComponentName.unflattenFromString(id);
+        if(cn==null || cn.getPackageName().equals(getPackageName()))return;
+        for(Slot s:slots)if(ComponentName.unflattenFromString(s.id).getPackageName().equals(cn.getPackageName())){
+            select(s);snap();return;
+        }
+        if(slots.size()==3){
+            WorkspaceDialog.show(this,"Replace an app",names(),-1,i->{close(slots.get(i));add(id);});
+            return;
+        }
+        Slot s=new Slot(id);
+        slots.add(s);
+        select(s);
+        stage.addView(s.view,0,new FrameLayout.LayoutParams(1,1,Gravity.TOP|Gravity.LEFT));
+        applySize();
+        snap();
+    }
+    private void close(Slot s){
+        if(!slots.remove(s))return;
+        if(menu!=null)menu.cancelPending();
+        if(scalingPanel!=null)scalingPanel.cancelPending();
+        if(active==s)cancelInput();
+        s.dispose();
+        maximized=null;
+        if(slots.isEmpty()){save();finish();return;}
+        if(active==s)select(slots.get(0));
+        applySize();
+        snap();
+    }
+    void closeSelected(){dismissMenus();close(active);}
+    void library(){
+        dismissMenus();
+        startActivityForResult(new Intent(this,MainActivity.class).putExtra("pick",true),42);
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data){
+        super.onActivityResult(code,result,data);
+        if(code==42 && result==RESULT_OK && data!=null)add(data.getStringExtra(EXTRA_COMPONENT));
+    }
+    private String[] names(){
+        String[] names=new String[slots.size()];
+        for(int i=0;i<names.length;i++){
+            Slot s=slots.get(i);
+            String label=s.id.split("/")[0];
+            try{label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(label,0)).toString();}
+            catch(Exception ignored){}
+            names[i]=(s==active?"●  ":"○  ")+label;
+        }
+        return names;
+    }
+    private void loadProfile(){
+        Prefs.initializeApp(prefs, component);
+        // Apps without stored settings follow the configurable defaults (factory: 75% / 16:9 / Center / Automatic)
+        int[] defRatio = Prefs.defRatio(prefs);
+        ratioW = Prefs.safeInt(prefs, component + "/w", defRatio[0]);
+        ratioH = Prefs.safeInt(prefs, component + "/h", defRatio[1]);
+        if (!(ratioW == 0 && ratioH == 0) && Ratios.validate(ratioW, ratioH) != null) { ratioW = defRatio[0]; ratioH = defRatio[1]; }
+        percent = Math.max(Sizing.MIN_PERCENT, Math.min(Sizing.MAX_PERCENT, Prefs.safeInt(prefs, component + "/percent", Prefs.defPercent(prefs))));
+        posX = Prefs.getPos(prefs, component, true);
+        posY = Prefs.getPos(prefs, component, false);
+        try {
+            ActivityInfo ai = getPackageManager().getActivityInfo(
+                    ComponentName.unflattenFromString(component), 0);
+            appLabel = ai.loadLabel(getPackageManager()).toString();
+            appIcon = ai.loadIcon(getPackageManager());
+        } catch (Exception e) {
+            appLabel = component;
+        }
+        dmode = Prefs.appDMode(prefs, component);
+        dval = Prefs.appDVal(prefs, component);
+        cfg.load(prefs, component);
+        // a never-configured app starts from the default input profile / D-pad mode (InputConfig itself is unchanged)
+        if (!prefs.contains(component + "/in.profile")) cfg.profile = Prefs.defProfile(prefs);
+        if (!prefs.contains(component + "/in.dpad")) cfg.dpad = Prefs.defDpad(prefs);
+        router = new InputRouter(this);
+    }
+    private int gap(){return Ui.dp(this,prefs.getInt("ws.gap",16));}
+    private void applySize(){
+        int w=availableWidth(),h=availableHeight();
+        if(w<=0 || h<=0 || slots.isEmpty() || isDestroyed() || isFinishing())return;
+        Workspace.Box[] boxes=new Workspace.Box[slots.size()];
+        for(int i=0;i<boxes.length;i++){
+            Slot s=slots.get(i);
+            boxes[i]=s.box;
+            int[] def=Prefs.defRatio(prefs);
+            int p=s==active?percent:Prefs.safeInt(prefs,s.id+"/percent",Prefs.defPercent(prefs));
+            int[] size=s==active?windowSize(p):Sizing.window(w,h,
+                    Prefs.safeInt(prefs,s.id+"/w",def[0]),Prefs.safeInt(prefs,s.id+"/h",def[1]),p);
+            s.box.w=size[0];s.box.h=size[1];
+            int next=Density.dpi(getResources().getConfiguration().densityDpi,p,
+                    s==active?dmode:Prefs.appDMode(prefs,s.id),s==active?dval:Prefs.appDVal(prefs,s.id));
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)s.view.getLayoutParams();
+            boolean changed=s.dpi!=next;
+            s.dpi=next;
+            if(lp.width!=size[0] || lp.height!=size[1]){
+                if(s==active)cancelInput();
+                lp.width=size[0];lp.height=size[1];s.view.setLayoutParams(lp);
+            }else if(changed)s.sync();
+        }
+        canvas.layout(boxes,w,h,gap(),Ui.dp(this,prefs.getInt("ws.margin",16)),mode,prefs.getBoolean("ws.center",true));
+        if(boxes.length==1 && mode!=4){
+            int[] o=Position.origin(w,h,boxes[0].w,boxes[0].h,posX,posY);
+            boxes[0].x=o[0];boxes[0].y=o[1];
+            canvas.width=w;canvas.height=h;canvas.panX=canvas.panY=0;
+        }
+        Diag.add("LAYOUT mode="+mode+" viewport="+w+"x"+h+" canvas="+canvas.width+"x"+canvas.height);
+        paint();
+        save();
+    }
+    private void paint(){
+        int w=availableWidth(),h=availableHeight();
+        if(w<=0 || h<=0 || canvas.width==0)return;
+        for(Slot s:slots){
+            Workspace.Box b=s.box;
+            float scale=fit?canvas.fit(w,h):1;
+            float x=fit?(w-canvas.width*scale)/2:-canvas.panX;
+            float y=fit?(h-canvas.height*scale)/2:-canvas.panY;
+            x+=b.x*scale;y+=b.y*scale;
+            if(maximized!=null){
+                if(s==maximized){
+                    scale=Math.min((w-2f*Ui.dp(this,20))/b.w,(h-2f*Ui.dp(this,20))/b.h);
+                    x=(w-b.w*scale)/2;y=(h-b.h*scale)/2;
+                }else x=-b.w-100;
+            }
+            s.view.setScaleX(scale);s.view.setScaleY(scale);
+            s.view.setTranslationX(x);s.view.setTranslationY(y);
+        }
+        bars.invalidate();
+    }
+    private void snap(){
+        fit=false;maximized=null;
+        Workspace.Box b=active.box;
+        pan(b.x+(b.w-availableWidth())/2,b.y+(b.h-availableHeight())/2);
+    }
+    private void pan(int x,int y){
+        canvas.pan(x,y,availableWidth(),availableHeight());
+        paint();bars.reveal();
+    }
+    private void save(){
+        if(prefs==null)return;
+        SharedPreferences.Editor e=prefs.edit().putInt("ws.mode",mode)
+            .putInt("ws.x",canvas.panX).putInt("ws.y",canvas.panY);
+        java.util.List<String> ids=new java.util.ArrayList<>();
+        for(Slot s:slots){
+            ids.add(s.id);
+            if(mode==4)e.putInt(s.id+"/canvasX",s.box.x).putInt(s.id+"/canvasY",s.box.y);
+        }
+        e.putString("ws.selected",component);
+        e.putString("ws.ids",AppLists.serialize(ids)).apply();
+    }
+    @Override protected void onPause(){stopPan();save();super.onPause();}
+    private android.widget.OverScroller coast;
+    private android.view.VelocityTracker velocity;
+    private final Runnable animate=new Runnable(){
+        public void run(){
+            if(coast!=null && coast.computeScrollOffset()){
+                pan(coast.getCurrX(),coast.getCurrY());
+                stage.postOnAnimation(this);
+            }else save();
+        }
+    };
+    private void stopPan(){
+        handler.removeCallbacks(hold);
+        if(coast!=null)coast.forceFinished(true);
+        if(stage!=null)stage.removeCallbacks(animate);
+        if(velocity!=null){velocity.recycle();velocity=null;}
+    }
+    private float downX,downY;
+    private int startX,startY;
+    private boolean dragged,held;
+    private final Runnable hold=()->{held=true;showMenu("black-area long press");};
+    private boolean background(View v,MotionEvent e){
+        switch(e.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                velocity=android.view.VelocityTracker.obtain();
+                velocity.addMovement(e);
+                downX=e.getX();downY=e.getY();startX=canvas.panX;startY=canvas.panY;
+                dragged=held=false;
+                handler.postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if(velocity!=null)velocity.addMovement(e);
+                float dx=downX-e.getX(),dy=downY-e.getY();
+                if(held)break;
+                if(Math.hypot(dx,dy)>android.view.ViewConfiguration.get(this).getScaledTouchSlop()){
+                    dragged=true;handler.removeCallbacks(hold);
+                }
+                if(dragged && !fit && maximized==null)pan(startX+Math.round(dx),startY+Math.round(dy));
+                break;
+            case MotionEvent.ACTION_UP:
+                if(!held && !dragged && editing){editing=false;applySize();}
+                if(velocity!=null && dragged && !held && !fit && maximized==null && prefs.getBoolean("ws.inertia",false)){
+                    velocity.computeCurrentVelocity(1000,2400);
+                    coast=new android.widget.OverScroller(this);
+                    coast.fling(canvas.panX,canvas.panY,-(int)velocity.getXVelocity(),-(int)velocity.getYVelocity(),
+                        0,canvas.width-availableWidth(),0,canvas.height-availableHeight());
+                    stage.postOnAnimation(animate);
+                }
+                // fall through
+            case MotionEvent.ACTION_CANCEL:
+                if(velocity!=null){velocity.recycle();velocity=null;}
+                handler.removeCallbacks(hold);
+                Diag.add("BACKGROUND drag="+dragged+" hold="+held+" pan="+canvas.panX+","+canvas.panY);
+                save();
+        }
+        return true;
+    }
+    private boolean move(Slot s,MotionEvent e){
+        Workspace.Box b=s.box;
+        switch(e.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                moving=s;select(s);bars.invalidate();startX=b.x;startY=b.y;downX=e.getRawX();downY=e.getRawY();break;
+            case MotionEvent.ACTION_MOVE:
+                b.x=startX+Math.round(e.getRawX()-downX);b.y=startY+Math.round(e.getRawY()-downY);
+                for(Slot other:slots)if(other!=s && prefs.getBoolean("ws.snap",true)){
+                    Workspace.Box a=other.box;
+                    if(Math.abs(b.x-a.x)<gap())b.x=a.x;
+                    if(Math.abs(b.y-a.y)<gap())b.y=a.y;
+                }
+                paint();break;
+            case MotionEvent.ACTION_CANCEL:
+                moving=null;b.x=startX;b.y=startY;paint();break;
+            case MotionEvent.ACTION_UP:
+                moving=null;
+                for(Slot other:slots)if(other!=s && b.near(other.box,gap())){
+                    b.x=startX;b.y=startY;
+                    Toast.makeText(this,"Leave space between windows",Toast.LENGTH_SHORT).show();break;
+                }
+                applySize();snap();break;
+        }
+        return true;
+    }
+
+    private int borderMode;
+    private Slot moving;
+    private Bars bars;
+    private final class Bars extends View{
+        final android.graphics.Paint ink=new android.graphics.Paint();
+        final android.graphics.Paint edge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        boolean visible,horizontal;
+        final Runnable fade=()->{visible=false;invalidate();};
+        Bars(){super(HostActivity.this);ink.setColor(0x99dddddd);
+            edge.setStyle(android.graphics.Paint.Style.STROKE);
+            edge.setColor(0xA8E5E8EC);
+        }
+        int setting(){return prefs.getInt("ws.bars",0);}
+        void reveal(){
+            visible=true;invalidate();removeCallbacks(fade);postDelayed(fade,1250);
+        }
+        boolean enabled(){return !fit && maximized==null && setting()!=2 && (visible || setting()==1);}
+        @Override protected void onDraw(android.graphics.Canvas c){
+            // Draw inside the transformed surface bounds in viewport pixels.
+            // The overlay already exists for scrollbars. Border state never changes hit testing.
+            float stroke=1.25f*getResources().getDisplayMetrics().density;
+            edge.setStrokeWidth(stroke);
+            float inset=stroke/2;
+            for(Slot slot:slots){
+                if(maximized!=null && slot!=maximized)continue;
+                if(!WindowPlacement.outlined(borderMode,slot==active,
+                        moving==slot || positionPanel.isShowing()))continue;
+                View v=slot.view;
+                float x=v.getX()-getLeft(), y=v.getY()-getTop();
+                c.drawRect(x+inset,y+inset,x+v.getWidth()*v.getScaleX()-inset,
+                        y+v.getHeight()*v.getScaleY()-inset,edge);
+            }
+            if(!enabled())return;
+            float w=getWidth(),h=getHeight(),t=Ui.dp(getContext(),3);
+            if(canvas.width>w)c.drawRoundRect(canvas.panX*w/canvas.width,h-t,(canvas.panX+w)*w/canvas.width,h,t,t,ink);
+            if(canvas.height>h)c.drawRoundRect(w-t,canvas.panY*h/canvas.height,w,(canvas.panY+h)*h/canvas.height,t,t,ink);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
+                if(!enabled())return false;
+                int edge=Ui.dp(getContext(),7);
+                horizontal=canvas.width>getWidth() && e.getY()>getHeight()-edge;
+                if(!horizontal && !(canvas.height>getHeight() && e.getX()>getWidth()-edge))return false;
+            }
+            if(horizontal)pan(Math.round(e.getX()*canvas.width/getWidth()-getWidth()/2f),canvas.panY);
+            else pan(canvas.panX,Math.round(e.getY()*canvas.height/getHeight()-getHeight()/2f));
+            if(e.getActionMasked()==MotionEvent.ACTION_UP)save();
+            return true;
+        }
+    }
+    void choose(){
+        WorkspaceDialog.show(this,"Active app",names(),-1,i->{
+            dismissMenus();select(slots.get(i));snap();showMenu("selector");
+        });
+    }
+    void workspace(){
+        String[] options={"Layout · "+Workspace.MODES[mode], "Window borders",
+            fit?"Actual size":"Fit all apps","Center selected app",
+            "Spacing · "+prefs.getInt("ws.gap",16)+" dp","Margin · "+prefs.getInt("ws.margin",16)+" dp",
+            "Scrollbars · "+new String[]{"Auto-hide","Always","Disabled"}[bars.setting()],
+            "Snap edges · "+prefs.getBoolean("ws.snap",true),"Auto-center · "+prefs.getBoolean("ws.center",true),
+            "Restore on launch · "+prefs.getBoolean("ws.restore",false),
+            "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false),
+            "Close all apps"};
+        WorkspaceDialog.show(this,"Workspace",options,12,i->{
+            dismissMenus();
+            switch(i){
+                case 0:WorkspaceDialog.show(this,"Layout",Workspace.MODES,-1,m->{
+                    mode=m;editing=false;applySize();snap();
+                });return;
+                case 1:
+                    String[] choices=WindowPlacement.BORDERS.clone();
+                    choices[borderMode]="●  "+choices[borderMode];
+                    WorkspaceDialog.show(this,"Window borders",choices,-1,value->{
+                        borderMode=value;
+                        prefs.edit().putInt("ws.borders",value).apply();
+                        bars.invalidate();
+                    });
+                    return;
+                case 2:editing=false;maximized=null;fit=!fit;paint();return;
+                case 3:snap();return;
+                case 4:case 5:
+                    String key=i==4?"ws.gap":"ws.margin";
+                    prefs.edit().putInt(key,prefs.getInt(key,16)%40+8).apply();break;
+                case 6:prefs.edit().putInt("ws.bars",(bars.setting()+1)%3).apply();break;
+                case 7:case 8:case 9:case 10:case 11:
+                    String flag=new String[]{"ws.snap","ws.center","ws.restore","ws.inertia","ws.cycle"}[i-7];
+                    prefs.edit().putBoolean(flag,!prefs.getBoolean(flag,i<=8)).apply();break;
+                case 12:
+                    Ui.dialog(this,"Close all apps?",null,new String[]{"Close all","Cancel"},
+                        new Runnable[]{()->{cancelInput();for(Slot s:slots)s.dispose();slots.clear();save();finish();},null},0);
+                    return;
+            }
+            applySize();
+            workspace();
+        });
+    }
+
+    boolean editingLayout(){return editing;}
+    boolean isMaximized(){return maximized!=null;}
+    void toggleEdit(){
+        dismissMenus();
+        editing=!editing;
+        mode=4;
+        fit=false;
+        maximized=null;
+        if(editing)Toast.makeText(this,"Drag windows. Tap black to finish.",Toast.LENGTH_LONG).show();
+        applySize();
+    }
+    void toggleMaximize(){
+        dismissMenus();
+        editing=fit=false;
+        maximized=maximized==null?active:null;
+        paint();
+    }
+    void invalidateOutline(){bars.invalidate();}
 
     /** Diagnostics only (bounded, off by default): display bounds, window, origin, position and hotspot geometry. */
     private void logGeometry(String why) {
         if (!Diag.enabled) return;
         int aw = availableWidth(), ah = availableHeight();
         int[] size = windowSize(percent);
-        int[] o = Position.origin(aw, ah, size[0], size[1], posX, posY);
+        int[] o = {Math.round(surfaceView.getX()),Math.round(surfaceView.getY())};
+        Diag.add("TRANSFORM display="+targetDisplay+" pan="+canvas.panX+","+canvas.panY+" scale="+surfaceView.getScaleX());
         float[] hr = hotspotRect();
         Diag.add("GEOM " + why + " avail=" + aw + "x" + ah + " window=" + size[0] + "x" + size[1]
                 + " origin=" + o[0] + "," + o[1] + " pos=" + String.format(java.util.Locale.US, "%.3f,%.3f", posX, posY)
@@ -451,7 +874,30 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     float posX() { return posX; }
     float posY() { return posY; }
 
+    private void readPosition(){
+        Workspace.Box b=active.box;
+        posX=WindowPlacement.fraction(b.x,canvas.panX,availableWidth(),b.w);
+        posY=WindowPlacement.fraction(b.y,canvas.panY,availableHeight(),b.h);
+    }
+
     void setPosition(float nx, float ny, boolean persist) {
+        editing=fit=false;
+        maximized=null;
+        if(slots.size()>1 || mode==4){
+            Workspace.Box b=active.box;
+            int[] origin=Position.origin(availableWidth(),availableHeight(),b.w,b.h,nx,ny);
+            Workspace.Box[] boxes=new Workspace.Box[slots.size()];
+            for(int i=0;i<boxes.length;i++)boxes[i]=slots.get(i).box;
+            WindowPlacement.place(b,boxes,origin[0]+canvas.panX,origin[1]+canvas.panY,
+                    gap(),Ui.dp(this,prefs.getInt("ws.margin",16)));
+            mode=4;
+            applySize();
+            if(persist && (b.x+b.w<=canvas.panX || b.x>=canvas.panX+availableWidth()
+                    || b.y+b.h<=canvas.panY || b.y>=canvas.panY+availableHeight()))snap();
+            readPosition();
+            menu.refresh();
+            return;
+        }
         posX = Position.clamp01(nx);
         posY = Position.clamp01(ny);
         if (persist) {
@@ -470,6 +916,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     }
 
     String positionNote() {
+        if(slots.size()>1 || mode==4)return "Adjustments use Freeform and keep other windows clear.";
         int aw = availableWidth(), ah = availableHeight();
         int[] s = windowSize(percent);
         boolean fx = aw - s[0] <= 0, fy = ah - s[1] <= 0;
@@ -489,51 +936,15 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     void openPositionPanel() {
         cancelInput();
         menu.hide();
+        if(slots.size()>1 || mode==4)readPosition();
         positionPanel.show();
+        bars.invalidate();
     }
 
     /** Brings the virtual display in line with the current surface, creating it if needed. */
-    private void syncDisplay() {
-        final IResizeService target = service;
-        if (target == null || !surfaceReady) return;
-        final SurfaceHolder holder = surfaceView.getHolder();
-        final int width = holder.getSurfaceFrame().width();
-        final int height = holder.getSurfaceFrame().height();
-        // Wait until layout has given the surface its real size.
-        int[] wanted = windowSize(percent);
-        if (width != wanted[0] || height != wanted[1]) return;
 
-        final int screenDpi = getResources().getConfiguration().densityDpi;
-        final int dpi = Density.dpi(screenDpi, percent, dmode, dval);
-        if (Diag.enabled) Diag.add("DENS mode=" + Density.modeName(dmode) + " val=" + dval + " screen=" + screenDpi + " applied=" + dpi);
-        final boolean create = !displayCreated;
-        displayCreated = true;
-        worker.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (create) {
-                        targetDisplay = target.createDisplay(holder.getSurface(), width, height, dpi, ownFocus());
-                        String err = target.launch(component, false);
-                        if (err == null) recordRecent();
-                        report(err);
-                    } else {
-                        target.resizeDisplay(width, height, dpi);
-                        target.setSurface(holder.getSurface());
-                    }
-                } catch (RemoteException | RuntimeException e) {
-                    Log.e(TAG, "display update failed", e);
-                    report(e.toString());
-                }
-            }
-        });
-    }
-
-    private void report(final String error) {
-        if (error == null) return;
-        runOnUiThread(new Runnable() {
-            @Override public void run() { fail(error); }
-        });
+    private void report(String error){
+        if(error!=null)handler.post(()->Toast.makeText(this,error,Toast.LENGTH_LONG).show());
     }
 
     private void fail(String message) {
@@ -543,7 +954,10 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
 
     /** Sends a touch to the app, using coordinates relative to the window. */
     private void forward(MotionEvent event) {
-        if (service == null || !displayCreated) return;
+        if(displayCreated)forward(event,service);
+    }
+    private void forward(MotionEvent event,IResizeService recipient){
+        if(recipient==null)return;
         int count = event.getPointerCount();
         MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
@@ -560,7 +974,8 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
                 event.getButtonState(), event.getXPrecision(), event.getYPrecision(),
                 event.getDeviceId(), event.getEdgeFlags(), event.getSource(), 0);
         Diag.motion("in ", event, -1, "");
-        inject(copy, event.getActionButton());
+        try{recipient.injectMotion(copy,event.getActionButton());}
+        catch(RemoteException e){Diag.err("pointer",e);}
         copy.recycle();
     }
 
@@ -589,7 +1004,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
 
     private boolean hotspotHandle(MotionEvent e) {
         int a = e.getActionMasked();
-        float sx = e.getX() + surfaceView.getLeft(), sy = e.getY() + surfaceView.getTop();
+        float sx = e.getX()*surfaceView.getScaleX() + surfaceView.getX(), sy = e.getY()*surfaceView.getScaleY() + surfaceView.getY();
         if (hotspot.state == HotspotGesture.IDLE) {
             if (!Shortcuts.hotspotOn || a != MotionEvent.ACTION_DOWN || e.getPointerCount() != 1 || anyMenu()) return false;
             int b = e.getButtonState();
@@ -711,12 +1126,14 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     /** Assigned mouse button toggles the panel; handled before any view sees the event. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if(ev.getActionMasked()==MotionEvent.ACTION_DOWN)stopPan();
         if (mouseShortcut(ev)) return true;
         return super.dispatchTouchEvent(ev);
     }
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if(bars!=null && (ev.getX()>stage.getWidth()-24 || ev.getY()>stage.getHeight()-24))bars.reveal();
         if (mouseShortcut(ev)) return true;
         return super.dispatchGenericMotionEvent(ev);
     }
@@ -767,6 +1184,17 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return backKey(event);
         boolean menuOpen = anyMenu();
+        int code=event.getKeyCode();
+        if(!menuOpen && slots.size()>1 && prefs.getBoolean("ws.cycle",false) &&
+                (code==KeyEvent.KEYCODE_DPAD_LEFT || code==KeyEvent.KEYCODE_DPAD_RIGHT)){
+            if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0){
+                int step=code==KeyEvent.KEYCODE_DPAD_LEFT?-1:1;
+                select(slots.get((slots.indexOf(active)+step+slots.size())%slots.size()));
+                snap();
+            }
+            return true;
+        }
+        if(editing && !menuOpen)return super.dispatchKeyEvent(event);
         if (service != null && displayCreated && !menuOpen) {
             Diag.key("in ", event, -1, "");
             try {
@@ -787,7 +1215,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         Diag.key("in ", e, -1, "back");
         lastBackKeyAt = SystemClock.uptimeMillis();
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            if (anyMenu()) backFromMenu(); else sendBack();
+            if (anyMenu()) backFromMenu(); else if(editing){editing=false;applySize();} else sendBack();
         }
         return true; // repeats and release are consumed so Back never fires twice
     }
@@ -836,6 +1264,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     }
 
     void showMenu(String source) {
+        stopPan();
         cancelInput();
         Diag.add("MENU open via " + source);
         logGeometry("menu open");
@@ -853,7 +1282,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     void openPresetPanel() { cancelInput(); menu.hide(); presetPanel.show(); }
 
     /** Remembers a successful hosted-app launch (most recent first, no duplicates, 20 max). Never on failure. */
-    private void recordRecent() {
+    private void recordRecent(String component) {
         java.util.List<String> l = AppLists.parse(Prefs.safeString(prefs, "g.recent"));
         AppLists.pushRecent(l, component);
         prefs.edit().putString("g.recent", AppLists.serialize(l)).apply();
@@ -934,6 +1363,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
         if (!Diag.enabled) pullServiceLog();
         pushDiag();
         Diag.add("HOST logging on");
+        if(Diag.enabled && watch!=null)watch.inspect();
     }
 
     private void pushDiag() {
@@ -984,6 +1414,7 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     }
 
     void restartApp() {
+        final String component=this.component;
         final IResizeService target = service;
         if (target == null) return;
         worker.execute(new Runnable() {
@@ -1001,43 +1432,22 @@ public class HostActivity extends BaseActivity implements SurfaceHolder.Callback
     /** Android's Back callback (gesture / nav-bar Back). Key Backs are consumed before this. */
     private void handleBack() {
         if (SystemClock.uptimeMillis() - lastBackKeyAt < 400) return; // already handled as a key
-        if (anyMenu()) backFromMenu(); else sendBack();
-    }
-
-    @Override public void surfaceCreated(SurfaceHolder holder) { }
-
-    @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        surfaceReady = true;
-        syncDisplay();
-    }
-
-    @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
-        cancelInput();
-        surfaceReady = false;
-        final IResizeService target = service;
-        if (target == null || !displayCreated) return;
-        worker.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    target.setSurface(null);
-                } catch (RemoteException e) {
-                    Log.e(TAG, "setSurface failed", e);
-                }
-            }
-        });
+        if (anyMenu()) backFromMenu(); else if(editing){editing=false;applySize();} else sendBack();
     }
 
     @Override
     protected void onDestroy() {
+        if(menu!=null)menu.cancelPending();
+        if(scalingPanel!=null)scalingPanel.cancelPending();
+        if(watch!=null)watch.stop();
+        Diag.add("HOST shutdown");
         handler.removeCallbacksAndMessages(null);
         clearPreview();
         cancelInput();
         ShortcutLearn.cancel();
         pullServiceLog();
         service = null;
+        for(Slot s:slots)s.dispose();
         worker.shutdown();
         try {
             // remove = true ends the service, which releases the display.

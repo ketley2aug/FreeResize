@@ -41,7 +41,7 @@ import rikka.shizuku.Shizuku;
  */
 public class MainActivity extends BaseActivity {
     private static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
-    private static final int TARGET_COLS = 11, TARGET_ROWS = 5;
+    private static final int TARGET_ROWS = 5;
 
     private static final class App {
         String label, lower, component;
@@ -309,9 +309,28 @@ public class MainActivity extends BaseActivity {
         return Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean checkedRestore;
     private void refreshStatus() {
         if (ready()) {
             banner.setVisibility(View.GONE);
+            if(!checkedRestore && isTaskRoot() && !getIntent().getBooleanExtra("pick",false)){
+                checkedRestore=true;
+                android.content.SharedPreferences p=Prefs.get(this);
+                if(p.getBoolean("ws.restore",false)){
+                    java.util.List<String> ids=AppLists.parse(Prefs.safeString(p,"ws.ids"));
+                    String selected=p.getString("ws.selected","");
+                    if(ids.contains(selected)){ids.remove(selected);ids.add(0,selected);}
+                    for(String id:ids){
+                        android.content.ComponentName cn=android.content.ComponentName.unflattenFromString(id);
+                        try{
+                            if(cn!=null && getPackageManager().getActivityInfo(cn,0).exported){
+                                startActivity(new Intent(this,HostActivity.class).putExtra(HostActivity.EXTRA_COMPONENT,id).putExtra("restore",true));
+                                break;
+                            }
+                        }catch(Exception e){Diag.err("restore launcher",e);}
+                    }
+                }
+            }
             return;
         }
         banner.setVisibility(View.VISIBLE);
@@ -352,6 +371,11 @@ public class MainActivity extends BaseActivity {
         if (!ready()) {
             Toast.makeText(this, "Connect Shizuku first", Toast.LENGTH_SHORT).show();
             refreshStatus();
+            return;
+        }
+        if (getIntent().getBooleanExtra("pick", false)) {
+            setResult(RESULT_OK, new Intent().putExtra(HostActivity.EXTRA_COMPONENT, app.component));
+            finish();
             return;
         }
         startActivity(new Intent(this, HostActivity.class).putExtra(HostActivity.EXTRA_COMPONENT, app.component));
@@ -497,7 +521,7 @@ public class MainActivity extends BaseActivity {
         final Object focusKey = f != null && f.getTag() instanceof String && gridBox.indexOfChild((View) f.getParent()) >= 0 ? f.getTag() : null;
         float d = getResources().getDisplayMetrics().density;
         int gridW = panelW - 2 * Ui.dp(this, Ui.PAD_PANEL);
-        int newCols = Math.max(4, Math.min(TARGET_COLS, (int) (gridW / (86 * d))));
+        int newCols = Math.max(1, (int) (gridW / (90 * d)));
         int headerH = Ui.dp(this, Ui.H_BUTTON) + Ui.dp(this, 2 * Ui.PAD_PANEL) + Ui.dp(this, 12);
         int gridH = Math.max(Ui.dp(this, 200), panelH - headerH);
         int newH = Math.max(Ui.dp(this, 84), Math.min(Ui.dp(this, 128), gridH / TARGET_ROWS));

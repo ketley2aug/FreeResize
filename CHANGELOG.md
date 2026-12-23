@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-beta.1 • public prerelease • version code 7
+
+**Thermal warning.** Severe throttling interrupted the three-window media run. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) blocks stable release.
+
+- Separate per-window positioning from global Workspace settings. Manual adjustments preserve the other windows and avoid overlap.
+- Optional 1.25 dp window outlines with Off, While positioning (default) and Always visible modes.
+
+- Three independent display sessions, app selector and library picker.
+- Adaptive two-axis canvas, five layouts, edit mode, scrollbars and optional inertia.
+- Temporary overview and maximize, independent input and workspace restoration.
+- Isolated development APK, pinned D8 and JVM plus hardware smoke tests.
+
 ## 1.5 (versionCode 6) - Milestone E: personalization and advanced controls
 - Panel opacity default 97%; group labels measured to stay on one line; control panel still has no scrolling.
 - Library tabs All Apps / Favourites / Recent (long-press to favourite; recent recorded only on successful launch, max 20, Clear with confirmation, also in Settings).
@@ -10,6 +22,8 @@
 - Settings: Appearance (opacity 85-100% with static preview, six accents, reset) and Default window settings for new apps (+ Restore factory defaults).
 - Prefs: new keys only (g.def.*, g.ap.*, g.ratios, g.favs, g.recent, per-app /dmode /dval /presets); /scale still written for downgrade; tolerant readers for malformed values.
 - Diagnostics lines (still off by default): RATIO, DENS, PRESET, PREF invalid, LIB refresh.
+- Fix invisible Edit/Delete ratio controls and maintain editing index after deletion.
+- Freeze defaults when an app is first configured; preserve legacy overrides. Apps with no historical settings cannot be distinguished from never-opened apps.
 - Cursor customization: deferred (see PROJECT_STATUS).
 - Unchanged: InputRouter, GestureEngine, SwipeAnimator, DupFilter, InputConfig, HotspotGesture, ResizeService, Position, Diag, Shortcuts, ShortcutLearn, Sizing.
 

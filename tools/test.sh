@@ -8,3 +8,7 @@ java -cp "$O:$AJ" com.freesize.app.GestureTest
 java -cp "$O:$AJ" com.freesize.app.HotspotTest
 java -cp "$O:$AJ" com.freesize.app.PositionTest
 java -cp "$O:$AJ" com.freesize.app.PersonalizationTest
+javac -cp "$O" -d "$O" "$J/Workspace.java" "$R/tools/tests/WorkspaceTest.java"
+java -ea -cp "$O" com.freesize.app.WorkspaceTest
+javac -cp "$O" -d "$O" "$J/WindowPlacement.java" "$R/tools/tests/WindowPlacementTest.java"
+java -ea -cp "$O" com.freesize.app.WindowPlacementTest

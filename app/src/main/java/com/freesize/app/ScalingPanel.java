@@ -65,6 +65,8 @@ final class ScalingPanel extends Overlay {
         content.addView(reset, Ui.fill());
     }
 
+    void cancelPending(){handler.removeCallbacks(apply);}
+
     @Override protected void onShow() { refresh(); }
 
     void refresh() {

@@ -1,7 +1,7 @@
 name: FreeSize verification build
 on:
   push:
-    branches: ['ci/**', main, milestone-e]
+    branches: ['ci/**', 'develop/v2.0', main, milestone-e]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -30,8 +30,8 @@ jobs:
       - name: Install Android build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y aapt aidl dalvik-exchange zipalign apksigner
-          for tool in aapt2 aidl dalvik-exchange zipalign apksigner; do command -v "$tool"; done
+          sudo apt-get install -y aapt aidl zipalign apksigner
+          for tool in aapt2 aidl zipalign apksigner; do command -v "$tool"; done
       - name: Fetch and record dependency revisions
         run: |
           set -euo pipefail
@@ -48,11 +48,18 @@ jobs:
           echo '60be6880d7b2b526d654460d4ce6fa81bf23efaa28b02d901d0b63a01ccf4671  .work/android-35.jar' | sha256sum -c -
           cp .work/android-35.jar .work/android.jar
           { git rev-parse HEAD; git -C .work/Shizuku-API rev-parse HEAD; echo "$REV"; sha256sum .work/android*.jar; } | tee .work/build-inputs.txt
+      - name: Select Android dex compiler
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/r8-releases/raw/8.6.27/r8.jar -o .work/r8.jar
+          echo 'fe1e15d8d1dd2cdb43d6d62c6982534466439d5c1a68889a3aa4acf8a944393f  .work/r8.jar' | sha256sum -c -
+          sha256sum .work/r8.jar >> .work/build-inputs.txt
+          echo "R8_JAR=$PWD/.work/r8.jar" >> "$GITHUB_ENV"
       - name: Run existing tests
         run: bash tools/test.sh
       - name: Compile with disposable CI signing key
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 30 -dname "CN=FreeSize CI TEST ONLY"
+          if [[ "$GITHUB_REF" == refs/heads/develop/v2.0 ]]; then export DEV_BUILD=1; fi
           KEYSTORE="$RUNNER_TEMP/ci.jks" bash tools/build.sh
           apksigner verify --verbose --print-certs .work/build/FreeSize.apk
           mkdir -p ci-output

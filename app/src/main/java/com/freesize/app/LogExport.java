@@ -16,7 +16,7 @@ import java.io.OutputStream;
 final class LogExport {
     static void save(Activity a, boolean share) {
         String header = "FreeSize input log\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL
-                + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\nApp: 1.5\n";
+                + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\nApp: 2.0.0-beta.1\n";
         try {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Downloads.DISPLAY_NAME, "freesize-input-log-" + System.currentTimeMillis() / 1000 + ".txt");
