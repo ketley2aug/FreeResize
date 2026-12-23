@@ -201,7 +201,9 @@ final class ControlPanel extends Overlay {
 
     void refresh() {
         name.setText(host.appLabel()+"  ▾");
-        appIcon.setImageDrawable(host.appIcon());
+        if(host.appIcon()!=null)appIcon.setImageDrawable(new BitmapDrawable(ctx.getResources(),
+                AppIcons.circle(host.appIcon(),Ui.dp(ctx,68))));
+        else appIcon.setImageDrawable(null);
         int p = host.percent();
         size.setValue(p);
         subtitle.setText(p + "% · " + ratioName(host.ratioW(), host.ratioH()) + " · " + host.positionName());

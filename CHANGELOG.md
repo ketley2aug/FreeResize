@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0-dev (unreleased)
+
+- Three independent display sessions, app selector and library picker.
+- Adaptive two-axis canvas, five layouts, edit mode, scrollbars and optional inertia.
+- Temporary overview and maximize, independent input and workspace restoration.
+- Isolated development APK, pinned D8 and JVM plus hardware smoke tests.
+
 ## 1.5 (versionCode 6) - Milestone E: personalization and advanced controls
 - Panel opacity default 97%; group labels measured to stay on one line; control panel still has no scrolling.
 - Library tabs All Apps / Favourites / Recent (long-press to favourite; recent recorded only on successful launch, max 20, Clear with confirmation, also in Settings).

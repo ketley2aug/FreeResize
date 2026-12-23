@@ -53,6 +53,17 @@ final class Workspace {
                 l=Math.min(l,b.x);t=Math.min(t,b.y);
                 r=Math.max(r,b.x+b.w);d=Math.max(d,b.y+b.h);
             }
+            if(mode!=4 && k<2 && center){
+                for(Box b:trial){
+                    if(k==0)b.y=(d-b.h)/2;
+                    else b.x=(r-b.w)/2;
+                }
+            }
+            // A freeform window may be intentionally offset within unused space.
+            if(mode==4){
+                l=Math.min(l,margin);t=Math.min(t,margin);
+                center=false;
+            }
             int cw=r-l+2*margin,ch=d-t+2*margin;
             double score=Math.max(1.,(double)cw/w)*Math.max(1.,(double)ch/h)
                     +0.001*Math.max((double)cw/w,(double)ch/h);

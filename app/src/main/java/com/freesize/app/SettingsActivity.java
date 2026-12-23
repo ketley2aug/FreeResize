@@ -16,7 +16,7 @@ import rikka.shizuku.Shizuku;
 
 /** Global settings in compact glass cards: shortcuts, display, window sizes, diagnostics, Shizuku, about. */
 public class SettingsActivity extends BaseActivity {
-    private static final String VERSION_NAME = "1.5";
+    private static final String VERSION_NAME = "2.0-dev";
     private static final String[] FOCUS = {"Auto", "Own focus ON", "Own focus OFF"};
     private static final String[] FOCUS_DESC = {
             "Own focus only on Android 14 and later.",

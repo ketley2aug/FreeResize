@@ -58,8 +58,8 @@ public class HostActivity extends BaseActivity {
 
     private IResizeService service;
     private Shizuku.UserServiceArgs serviceArgs;
-    private boolean surfaceReady;
-    private boolean displayCreated; // only touched on the main thread
+
+    private boolean displayCreated;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final InputConfig cfg = new InputConfig();
@@ -126,10 +126,11 @@ public class HostActivity extends BaseActivity {
         mode=prefs.getInt("ws.mode",0);
         bars=new Bars();
         stage.addView(bars,new FrameLayout.LayoutParams(-1,-1));
+        stage.setMotionEventSplittingEnabled(false);
         stage.setOnTouchListener(this::background);
         String first=component;
         int x=prefs.getInt("ws.x",0),y=prefs.getInt("ws.y",0);
-        if(prefs.getBoolean("ws.restore",false)){
+        if(getIntent().getBooleanExtra("restore",false) || state!=null){
             for(String saved:AppLists.parse(Prefs.safeString(prefs,"ws.ids"))){
                 if(slots.size()==3)break;
                 ComponentName cn=ComponentName.unflattenFromString(saved);
@@ -187,6 +188,8 @@ public class HostActivity extends BaseActivity {
             }
         });
         setContentView(stage);
+        watch=new DisplayWatch(this,()->stage.post(this::applySize));
+        Diag.add("HOST start Shizuku permission="+Shizuku.checkSelfPermission());
         applyBars();
 
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -217,6 +220,7 @@ public class HostActivity extends BaseActivity {
         super.onWindowFocusChanged(hasFocus);
         Diag.add("HOST window focus=" + hasFocus);
         if (!hasFocus) {
+            stopPan();
             cancelInput();
         }
     }
@@ -298,7 +302,7 @@ public class HostActivity extends BaseActivity {
                 .apply();
         applySize();
         logGeometry("window changed");
-        syncDisplay(); // Automatic density follows the window size
+
     }
 
     /** Density mode change: never touches window size or position. Also keeps the v1.4 /scale boolean for downgrades. */
@@ -310,7 +314,7 @@ public class HostActivity extends BaseActivity {
                 .putInt(component + "/dval", dval)
                 .putBoolean(component + "/scale", dmode != Density.ORIGINAL)
                 .apply();
-        syncDisplay();
+        applySize();
     }
 
     /** Applies a saved preset: size, ratio, position and scaling in one step, with one virtual-display resize. */
@@ -330,7 +334,7 @@ public class HostActivity extends BaseActivity {
                 applySize();
                 logGeometry("preset applied");
                 Diag.add("PRESET applied " + p.pct + "% " + p.rw + ":" + p.rh + " pos=" + posX + "," + posY + " " + Density.modeName(dmode));
-                syncDisplay();
+
             }
         });
     }
@@ -377,6 +381,11 @@ public class HostActivity extends BaseActivity {
      * Resizes AND positions the on-screen view; surfaceChanged then resizes the virtual display. Touch coordinates
      * reach us relative to this view, so a different origin never changes what the hosted app receives.
      */
+    private DisplayWatch watch;
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        Diag.add("MEMORY pressure="+level+" sessions="+slots.size());
+    }
     private IResizeService factory;
     private final java.util.ArrayList<Slot> slots=new java.util.ArrayList<>();
     private Slot active;
@@ -410,13 +419,14 @@ public class HostActivity extends BaseActivity {
                 if(editing || (e.getSource() & InputDevice.SOURCE_CLASS_POINTER)==0)return false;
                 if(e.getActionMasked()==MotionEvent.ACTION_SCROLL)select(this);
                 if(active==this)pointer(e);
-                else if(display>=0)forward(e,endpoint);
+                else if(display>=0 && Prefs.safeInt(prefs,id+"/in.profile",InputConfig.TOUCH)!=InputConfig.TOUCH)
+                    forward(e,endpoint);
                 return true;
             });
         }
 
         void sync(){
-            if(closed || !ready || factory==null)return;
+            if(closed || !ready || factory==null || isFinishing())return;
             SurfaceHolder holder=view.getHolder();
             int w=box.w,h=box.h,d=dpi;
             if(w<2 || h<2 || holder.getSurfaceFrame().width()!=w || holder.getSurfaceFrame().height()!=h)return;
@@ -480,6 +490,7 @@ public class HostActivity extends BaseActivity {
         if(active==s)return;
         if(active!=null)cancelInput();
         if(menu!=null)menu.cancelPending();
+        if(scalingPanel!=null)scalingPanel.cancelPending();
         active=s;
         component=s.id;
         service=s.endpoint;
@@ -499,9 +510,7 @@ public class HostActivity extends BaseActivity {
             select(s);snap();return;
         }
         if(slots.size()==3){
-            new android.app.AlertDialog.Builder(this).setTitle("Replace an app")
-                .setItems(names(),(dlg,i)->{close(slots.get(i));add(id);})
-                .setNegativeButton("Cancel",null).show();
+            WorkspaceDialog.show(this,"Replace an app",names(),-1,i->{close(slots.get(i));add(id);});
             return;
         }
         Slot s=new Slot(id);
@@ -513,6 +522,8 @@ public class HostActivity extends BaseActivity {
     }
     private void close(Slot s){
         if(!slots.remove(s))return;
+        if(menu!=null)menu.cancelPending();
+        if(scalingPanel!=null)scalingPanel.cancelPending();
         if(active==s)cancelInput();
         s.dispose();
         maximized=null;
@@ -570,7 +581,7 @@ public class HostActivity extends BaseActivity {
     private int gap(){return Ui.dp(this,prefs.getInt("ws.gap",16));}
     private void applySize(){
         int w=availableWidth(),h=availableHeight();
-        if(w<=0 || h<=0 || slots.isEmpty())return;
+        if(w<=0 || h<=0 || slots.isEmpty() || isDestroyed() || isFinishing())return;
         Workspace.Box[] boxes=new Workspace.Box[slots.size()];
         for(int i=0;i<boxes.length;i++){
             Slot s=slots.get(i);
@@ -638,9 +649,26 @@ public class HostActivity extends BaseActivity {
             ids.add(s.id);
             if(mode==4)e.putInt(s.id+"/canvasX",s.box.x).putInt(s.id+"/canvasY",s.box.y);
         }
+        e.putString("ws.selected",component);
         e.putString("ws.ids",AppLists.serialize(ids)).apply();
     }
-    @Override protected void onPause(){save();super.onPause();}
+    @Override protected void onPause(){stopPan();save();super.onPause();}
+    private android.widget.OverScroller coast;
+    private android.view.VelocityTracker velocity;
+    private final Runnable animate=new Runnable(){
+        public void run(){
+            if(coast!=null && coast.computeScrollOffset()){
+                pan(coast.getCurrX(),coast.getCurrY());
+                stage.postOnAnimation(this);
+            }else save();
+        }
+    };
+    private void stopPan(){
+        handler.removeCallbacks(hold);
+        if(coast!=null)coast.forceFinished(true);
+        if(stage!=null)stage.removeCallbacks(animate);
+        if(velocity!=null){velocity.recycle();velocity=null;}
+    }
     private float downX,downY;
     private int startX,startY;
     private boolean dragged,held;
@@ -648,11 +676,14 @@ public class HostActivity extends BaseActivity {
     private boolean background(View v,MotionEvent e){
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
+                velocity=android.view.VelocityTracker.obtain();
+                velocity.addMovement(e);
                 downX=e.getX();downY=e.getY();startX=canvas.panX;startY=canvas.panY;
                 dragged=held=false;
                 handler.postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
                 break;
             case MotionEvent.ACTION_MOVE:
+                if(velocity!=null)velocity.addMovement(e);
                 float dx=downX-e.getX(),dy=downY-e.getY();
                 if(held)break;
                 if(Math.hypot(dx,dy)>android.view.ViewConfiguration.get(this).getScaledTouchSlop()){
@@ -662,8 +693,16 @@ public class HostActivity extends BaseActivity {
                 break;
             case MotionEvent.ACTION_UP:
                 if(!held && !dragged && editing){editing=false;applySize();}
+                if(velocity!=null && dragged && !held && !fit && maximized==null && prefs.getBoolean("ws.inertia",false)){
+                    velocity.computeCurrentVelocity(1000,2400);
+                    coast=new android.widget.OverScroller(this);
+                    coast.fling(canvas.panX,canvas.panY,-(int)velocity.getXVelocity(),-(int)velocity.getYVelocity(),
+                        0,canvas.width-availableWidth(),0,canvas.height-availableHeight());
+                    stage.postOnAnimation(animate);
+                }
                 // fall through
             case MotionEvent.ACTION_CANCEL:
+                if(velocity!=null){velocity.recycle();velocity=null;}
                 handler.removeCallbacks(hold);
                 Diag.add("BACKGROUND drag="+dragged+" hold="+held+" pan="+canvas.panX+","+canvas.panY);
                 save();
@@ -726,9 +765,9 @@ public class HostActivity extends BaseActivity {
         }
     }
     void choose(){
-        new android.app.AlertDialog.Builder(this).setTitle("Active app").setItems(names(),(d,i)->{
+        WorkspaceDialog.show(this,"Active app",names(),-1,i->{
             dismissMenus();select(slots.get(i));snap();showMenu("selector");
-        }).show();
+        });
     }
     void workspace(){
         String[] options={"Layout · "+Workspace.MODES[mode], editing?"Finish editing":"Edit layout",
@@ -736,13 +775,14 @@ public class HostActivity extends BaseActivity {
             "Spacing · "+prefs.getInt("ws.gap",16)+" dp","Margin · "+prefs.getInt("ws.margin",16)+" dp",
             "Scrollbars · "+new String[]{"Auto-hide","Always","Disabled"}[bars.setting()],
             "Snap edges · "+prefs.getBoolean("ws.snap",true),"Auto-center · "+prefs.getBoolean("ws.center",true),
-            "Restore on launch · "+prefs.getBoolean("ws.restore",false),"Close all apps"};
-        new android.app.AlertDialog.Builder(this).setTitle("Workspace").setItems(options,(d,i)->{
+            "Restore on launch · "+prefs.getBoolean("ws.restore",false),"Close all apps",
+            "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false)};
+        WorkspaceDialog.show(this,"Workspace",options,11,i->{
             dismissMenus();
             switch(i){
-                case 0:new android.app.AlertDialog.Builder(this).setTitle("Layout").setItems(Workspace.MODES,(dlg,m)->{
+                case 0:WorkspaceDialog.show(this,"Layout",Workspace.MODES,-1,m->{
                     mode=m;editing=false;applySize();snap();
-                }).show();return;
+                });return;
                 case 1:editing=!editing;mode=4;fit=false;maximized=null;
                     if(editing)Toast.makeText(this,"Drag windows. Tap black to finish.",Toast.LENGTH_LONG).show();break;
                 case 2:editing=fit=false;maximized=maximized==null?active:null;break;
@@ -755,11 +795,17 @@ public class HostActivity extends BaseActivity {
                 case 8:case 9:case 10:
                     String flag=i==8?"ws.snap":i==9?"ws.center":"ws.restore";
                     prefs.edit().putBoolean(flag,!prefs.getBoolean(flag,i!=10)).apply();break;
-                case 11:for(Slot s:slots)s.dispose();slots.clear();save();finish();return;
+                case 11:
+                    Ui.dialog(this,"Close all apps?",null,new String[]{"Close all","Cancel"},
+                        new Runnable[]{()->{cancelInput();for(Slot s:slots)s.dispose();slots.clear();save();finish();},null},0);
+                    return;
+                case 12:case 13:
+                    String keyName=i==12?"ws.inertia":"ws.cycle";
+                    prefs.edit().putBoolean(keyName,!prefs.getBoolean(keyName,false)).apply();break;
             }
             applySize();
             if(i>=5)workspace();
-        }).show();
+        });
     }
 
     /** Diagnostics only (bounded, off by default): display bounds, window, origin, position and hotspot geometry. */
@@ -767,7 +813,8 @@ public class HostActivity extends BaseActivity {
         if (!Diag.enabled) return;
         int aw = availableWidth(), ah = availableHeight();
         int[] size = windowSize(percent);
-        int[] o = Position.origin(aw, ah, size[0], size[1], posX, posY);
+        int[] o = {Math.round(surfaceView.getX()),Math.round(surfaceView.getY())};
+        Diag.add("TRANSFORM display="+targetDisplay+" pan="+canvas.panX+","+canvas.panY+" scale="+surfaceView.getScaleX());
         float[] hr = hotspotRect();
         Diag.add("GEOM " + why + " avail=" + aw + "x" + ah + " window=" + size[0] + "x" + size[1]
                 + " origin=" + o[0] + "," + o[1] + " pos=" + String.format(java.util.Locale.US, "%.3f,%.3f", posX, posY)
@@ -820,11 +867,11 @@ public class HostActivity extends BaseActivity {
     void openPositionPanel() {
         cancelInput();
         menu.hide();
-        if(slots.size()>1)workspace();else positionPanel.show();
+        if(slots.size()>1 || mode==4)workspace();else positionPanel.show();
     }
 
     /** Brings the virtual display in line with the current surface, creating it if needed. */
-    private void syncDisplay(){if(active!=null)active.sync();}
+
     private void report(String error){
         if(error!=null)handler.post(()->Toast.makeText(this,error,Toast.LENGTH_LONG).show());
     }
@@ -1008,6 +1055,7 @@ public class HostActivity extends BaseActivity {
     /** Assigned mouse button toggles the panel; handled before any view sees the event. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if(ev.getActionMasked()==MotionEvent.ACTION_DOWN)stopPan();
         if (mouseShortcut(ev)) return true;
         return super.dispatchTouchEvent(ev);
     }
@@ -1065,6 +1113,17 @@ public class HostActivity extends BaseActivity {
         }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return backKey(event);
         boolean menuOpen = anyMenu();
+        int code=event.getKeyCode();
+        if(!menuOpen && slots.size()>1 && prefs.getBoolean("ws.cycle",false) &&
+                (code==KeyEvent.KEYCODE_DPAD_LEFT || code==KeyEvent.KEYCODE_DPAD_RIGHT)){
+            if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0){
+                int step=code==KeyEvent.KEYCODE_DPAD_LEFT?-1:1;
+                select(slots.get((slots.indexOf(active)+step+slots.size())%slots.size()));
+                snap();
+            }
+            return true;
+        }
+        if(editing && !menuOpen)return super.dispatchKeyEvent(event);
         if (service != null && displayCreated && !menuOpen) {
             Diag.key("in ", event, -1, "");
             try {
@@ -1085,7 +1144,7 @@ public class HostActivity extends BaseActivity {
         Diag.key("in ", e, -1, "back");
         lastBackKeyAt = SystemClock.uptimeMillis();
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            if (anyMenu()) backFromMenu(); else sendBack();
+            if (anyMenu()) backFromMenu(); else if(editing){editing=false;applySize();} else sendBack();
         }
         return true; // repeats and release are consumed so Back never fires twice
     }
@@ -1134,6 +1193,7 @@ public class HostActivity extends BaseActivity {
     }
 
     void showMenu(String source) {
+        stopPan();
         cancelInput();
         Diag.add("MENU open via " + source);
         logGeometry("menu open");
@@ -1232,6 +1292,7 @@ public class HostActivity extends BaseActivity {
         if (!Diag.enabled) pullServiceLog();
         pushDiag();
         Diag.add("HOST logging on");
+        if(Diag.enabled && watch!=null)watch.inspect();
     }
 
     private void pushDiag() {
@@ -1300,11 +1361,15 @@ public class HostActivity extends BaseActivity {
     /** Android's Back callback (gesture / nav-bar Back). Key Backs are consumed before this. */
     private void handleBack() {
         if (SystemClock.uptimeMillis() - lastBackKeyAt < 400) return; // already handled as a key
-        if (anyMenu()) backFromMenu(); else sendBack();
+        if (anyMenu()) backFromMenu(); else if(editing){editing=false;applySize();} else sendBack();
     }
 
     @Override
     protected void onDestroy() {
+        if(menu!=null)menu.cancelPending();
+        if(scalingPanel!=null)scalingPanel.cancelPending();
+        if(watch!=null)watch.stop();
+        Diag.add("HOST shutdown");
         handler.removeCallbacksAndMessages(null);
         clearPreview();
         cancelInput();

@@ -1,4 +1,25 @@
-# FreeSize — resizable Android apps for XR glasses
+# FreeSize 2.0 development
+
+This branch runs up to three Android apps in a flat workspace on XR glasses. The current stable download is still v1.5. The v2 APK is a development build for Android 13 or later with Shizuku 13+. It uses an isolated application ID and a separate test certificate. Leave the stable app installed.
+
+![Clock and Calculator in independent windows on the Neckband](docs/v2/workspace.png)
+
+## Using the workspace
+
+Open FreeSize Dev, grant Shizuku permission and choose an app. Long-press black space to open the panel. Use **Add app** to open the library. A fourth app prompts for a replacement. Click inside a window to focus it or select the app name at the top of the panel. The size slider, aspect ratio, scaling, input, restart and close commands affect the selection. Restart stops that package before relaunching it.
+
+![Selected app controls](docs/v2/controls.png)
+
+* Drag from black space to pan in either direction. Dragging inside an app interacts with it. Hold still on black to open controls. Back returns one menu level or goes to the selected app.
+* Under **Workspace**, choose Automatic, Horizontal, Vertical, Mixed or Freeform. Mixed tries a pair next to a third window. **Edit layout** enters Freeform. Drag windows into position and tap black to finish. Leave a gap between windows.
+* Use **Fit all apps** for an overview or **Maximize** for a single app. Repeat the control to restore. **Center selected app** scrolls to the current window.
+* Spacing and margin buttons cycle through values. Scrollbars cycle between Auto-hide, Always and Disabled. Only overflowing axes have bars. Move the pointer to the right or bottom edge to reveal hidden bars.
+* Optional inertia continues a drag after release. Optional D-pad switching reserves left and right for cycling apps. Enable a corner hotspot or learn a remote shortcut before covering all black space.
+* **Restore on launch** reopens the saved apps when starting a fresh workspace. Android controls each app's internal state. **Close all apps** clears the list. To return to stable, close the Dev workspace and open FreeSize from the launcher.
+
+See [build and installation](BUILD.md), [architecture](ARCHITECTURE.md), [hardware results](HARDWARE-VALIDATION.md), [limitations](KNOWN-ISSUES.md) and [progress](PROGRESS.md). A signed v2 upgrade is pending hardware acceptance. Do not install a CI test APK over stable.
+
+## Stable v1.5 guide
 
 FreeSize opens an installed Android app in a resizable window on a black background. Designed for external-display Android devices, especially the VITURE Pro Neckband. This is a community project, not affiliated with VITURE, XREAL or Shizuku.
 
