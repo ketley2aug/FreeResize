@@ -1,7 +1,7 @@
 name: FreeSize verification build
 on:
   push:
-    branches: ['ci/**', main, milestone-e]
+    branches: ['ci/**', 'develop/v2.0', main, milestone-e]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -53,6 +53,7 @@ jobs:
       - name: Compile with disposable CI signing key
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 30 -dname "CN=FreeSize CI TEST ONLY"
+          if [[ "$GITHUB_REF" == refs/heads/develop/v2.0 ]]; then export DEV_BUILD=1; fi
           KEYSTORE="$RUNNER_TEMP/ci.jks" bash tools/build.sh
           apksigner verify --verbose --print-certs .work/build/FreeSize.apk
           mkdir -p ci-output
