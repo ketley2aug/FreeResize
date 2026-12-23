@@ -20,3 +20,8 @@ Verify com.freesize.workspace, version 2.0-dev and a test certificate before ins
 Run python3 tools/neckband.py with an authorized V1231 at 1080p, English UI, only Calculator and Clock in the Dev workspace, no menu open, black top-left margin, Shizuku visible in the first library page and restoration of their settings already complete. The test temporarily opens Shizuku, fits all windows and closes only Shizuku. It compares resumed display and task IDs without saving UI dumps.
 
 Before release update the version name, build on an approved trusted ref, verify the original certificate against v1.5, run upgrade tests and obtain explicit acceptance. Do not distribute development artifacts as official releases.
+
+## Regression tools
+
+* Run bash tools/upgrade-check.sh after a local build in a checkout containing tag v1.5. It builds two disposable test-only APKs from that tag and the current tree under com.freesize.upgradecheck. It seeds synthetic settings, rereads them before and after adb install -r and checks a border preference on restart. It refuses to replace a pre-existing fixture and removes only its own temporary device package. No official credentials are needed.
+* python3 tools/soak.py 600 samples an existing Dev workload every 15 seconds. It records task continuity, host PSS, thermal status, frame timestamp changes and active media audio by hosted UID. A frame timestamp does not establish video quality. The monitor exits on a severe or unavailable thermal reading or a session change. It is read-only and cannot end the workload. Supervise it and stop the workload immediately if the device overheats.

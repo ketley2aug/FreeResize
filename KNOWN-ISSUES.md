@@ -6,3 +6,7 @@
 * Workspace restore relaunches available activities. It cannot recover arbitrary app state. Restoration is opt-in and separate between Dev and stable. Reconnect or Android process death may require a relaunch. The active task can change when a hosted app navigates away.
 * Three surfaces increase memory and decoder demand. Reduce size or close an app if playback stutters. Long-running thermal load and multiple simultaneous media streams remain unverified.
 * Development builds use independent test certificates. CI artifacts cannot update a local Dev build signed with another key. Keep stable installed. No in-place stable upgrade has been tested.
+
+## Open thermal blocker
+
+At 1920 × 2160 with three 1440 × 810 virtual displays and media activity, Android reported severe throttling. The test was stopped. Extended stability has not passed. See HARDWARE-VALIDATION.md for measurements and scope. The isolated update test cannot establish official signing compatibility on its own.

@@ -124,6 +124,7 @@ public class HostActivity extends BaseActivity {
         stage.setBackgroundColor(Color.BLACK);
 
         mode=prefs.getInt("ws.mode",0);
+        borderMode=prefs.getInt("ws.borders",WindowPlacement.POSITIONING);
         bars=new Bars();
         stage.addView(bars,new FrameLayout.LayoutParams(-1,-1));
         stage.setMotionEventSplittingEnabled(false);
@@ -713,7 +714,7 @@ public class HostActivity extends BaseActivity {
         Workspace.Box b=s.box;
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                select(s);startX=b.x;startY=b.y;downX=e.getRawX();downY=e.getRawY();break;
+                moving=s;select(s);bars.invalidate();startX=b.x;startY=b.y;downX=e.getRawX();downY=e.getRawY();break;
             case MotionEvent.ACTION_MOVE:
                 b.x=startX+Math.round(e.getRawX()-downX);b.y=startY+Math.round(e.getRawY()-downY);
                 for(Slot other:slots)if(other!=s && prefs.getBoolean("ws.snap",true)){
@@ -723,8 +724,9 @@ public class HostActivity extends BaseActivity {
                 }
                 paint();break;
             case MotionEvent.ACTION_CANCEL:
-                b.x=startX;b.y=startY;paint();break;
+                moving=null;b.x=startX;b.y=startY;paint();break;
             case MotionEvent.ACTION_UP:
+                moving=null;
                 for(Slot other:slots)if(other!=s && b.near(other.box,gap())){
                     b.x=startX;b.y=startY;
                     Toast.makeText(this,"Leave space between windows",Toast.LENGTH_SHORT).show();break;
@@ -734,18 +736,38 @@ public class HostActivity extends BaseActivity {
         return true;
     }
 
+    private int borderMode;
+    private Slot moving;
     private Bars bars;
     private final class Bars extends View{
         final android.graphics.Paint ink=new android.graphics.Paint();
+        final android.graphics.Paint edge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         boolean visible,horizontal;
         final Runnable fade=()->{visible=false;invalidate();};
-        Bars(){super(HostActivity.this);ink.setColor(0x99dddddd);}
+        Bars(){super(HostActivity.this);ink.setColor(0x99dddddd);
+            edge.setStyle(android.graphics.Paint.Style.STROKE);
+            edge.setColor(0xA8E5E8EC);
+        }
         int setting(){return prefs.getInt("ws.bars",0);}
         void reveal(){
             visible=true;invalidate();removeCallbacks(fade);postDelayed(fade,1250);
         }
         boolean enabled(){return !fit && maximized==null && setting()!=2 && (visible || setting()==1);}
         @Override protected void onDraw(android.graphics.Canvas c){
+            // Draw inside the transformed surface bounds in viewport pixels.
+            // The overlay already exists for scrollbars. Border state never changes hit testing.
+            float stroke=1.25f*getResources().getDisplayMetrics().density;
+            edge.setStrokeWidth(stroke);
+            float inset=stroke/2;
+            for(Slot slot:slots){
+                if(maximized!=null && slot!=maximized)continue;
+                if(!WindowPlacement.outlined(borderMode,slot==active,
+                        moving==slot || positionPanel.isShowing()))continue;
+                View v=slot.view;
+                float x=v.getX()-getLeft(), y=v.getY()-getTop();
+                c.drawRect(x+inset,y+inset,x+v.getWidth()*v.getScaleX()-inset,
+                        y+v.getHeight()*v.getScaleY()-inset,edge);
+            }
             if(!enabled())return;
             float w=getWidth(),h=getHeight(),t=Ui.dp(getContext(),3);
             if(canvas.width>w)c.drawRoundRect(canvas.panX*w/canvas.width,h-t,(canvas.panX+w)*w/canvas.width,h,t,t,ink);
@@ -770,43 +792,66 @@ public class HostActivity extends BaseActivity {
         });
     }
     void workspace(){
-        String[] options={"Layout · "+Workspace.MODES[mode], editing?"Finish editing":"Edit layout",
-            maximized==null?"Maximize":"Restore size",fit?"Actual size":"Fit all apps","Center selected app",
+        String[] options={"Layout · "+Workspace.MODES[mode], "Window borders",
+            fit?"Actual size":"Fit all apps","Center selected app",
             "Spacing · "+prefs.getInt("ws.gap",16)+" dp","Margin · "+prefs.getInt("ws.margin",16)+" dp",
             "Scrollbars · "+new String[]{"Auto-hide","Always","Disabled"}[bars.setting()],
             "Snap edges · "+prefs.getBoolean("ws.snap",true),"Auto-center · "+prefs.getBoolean("ws.center",true),
-            "Restore on launch · "+prefs.getBoolean("ws.restore",false),"Close all apps",
-            "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false)};
-        WorkspaceDialog.show(this,"Workspace",options,11,i->{
+            "Restore on launch · "+prefs.getBoolean("ws.restore",false),
+            "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false),
+            "Close all apps"};
+        WorkspaceDialog.show(this,"Workspace",options,12,i->{
             dismissMenus();
             switch(i){
                 case 0:WorkspaceDialog.show(this,"Layout",Workspace.MODES,-1,m->{
                     mode=m;editing=false;applySize();snap();
                 });return;
-                case 1:editing=!editing;mode=4;fit=false;maximized=null;
-                    if(editing)Toast.makeText(this,"Drag windows. Tap black to finish.",Toast.LENGTH_LONG).show();break;
-                case 2:editing=fit=false;maximized=maximized==null?active:null;break;
-                case 3:editing=false;maximized=null;fit=!fit;break;
-                case 4:snap();return;
-                case 5:case 6:
-                    String key=i==5?"ws.gap":"ws.margin";
+                case 1:
+                    String[] choices=WindowPlacement.BORDERS.clone();
+                    choices[borderMode]="●  "+choices[borderMode];
+                    WorkspaceDialog.show(this,"Window borders",choices,-1,value->{
+                        borderMode=value;
+                        prefs.edit().putInt("ws.borders",value).apply();
+                        bars.invalidate();
+                    });
+                    return;
+                case 2:editing=false;maximized=null;fit=!fit;paint();return;
+                case 3:snap();return;
+                case 4:case 5:
+                    String key=i==4?"ws.gap":"ws.margin";
                     prefs.edit().putInt(key,prefs.getInt(key,16)%40+8).apply();break;
-                case 7:prefs.edit().putInt("ws.bars",(bars.setting()+1)%3).apply();break;
-                case 8:case 9:case 10:
-                    String flag=i==8?"ws.snap":i==9?"ws.center":"ws.restore";
-                    prefs.edit().putBoolean(flag,!prefs.getBoolean(flag,i!=10)).apply();break;
-                case 11:
+                case 6:prefs.edit().putInt("ws.bars",(bars.setting()+1)%3).apply();break;
+                case 7:case 8:case 9:case 10:case 11:
+                    String flag=new String[]{"ws.snap","ws.center","ws.restore","ws.inertia","ws.cycle"}[i-7];
+                    prefs.edit().putBoolean(flag,!prefs.getBoolean(flag,i<=8)).apply();break;
+                case 12:
                     Ui.dialog(this,"Close all apps?",null,new String[]{"Close all","Cancel"},
                         new Runnable[]{()->{cancelInput();for(Slot s:slots)s.dispose();slots.clear();save();finish();},null},0);
                     return;
-                case 12:case 13:
-                    String keyName=i==12?"ws.inertia":"ws.cycle";
-                    prefs.edit().putBoolean(keyName,!prefs.getBoolean(keyName,false)).apply();break;
             }
             applySize();
-            if(i>=5)workspace();
+            workspace();
         });
     }
+
+    boolean editingLayout(){return editing;}
+    boolean isMaximized(){return maximized!=null;}
+    void toggleEdit(){
+        dismissMenus();
+        editing=!editing;
+        mode=4;
+        fit=false;
+        maximized=null;
+        if(editing)Toast.makeText(this,"Drag windows. Tap black to finish.",Toast.LENGTH_LONG).show();
+        applySize();
+    }
+    void toggleMaximize(){
+        dismissMenus();
+        editing=fit=false;
+        maximized=maximized==null?active:null;
+        paint();
+    }
+    void invalidateOutline(){bars.invalidate();}
 
     /** Diagnostics only (bounded, off by default): display bounds, window, origin, position and hotspot geometry. */
     private void logGeometry(String why) {
@@ -829,7 +874,30 @@ public class HostActivity extends BaseActivity {
     float posX() { return posX; }
     float posY() { return posY; }
 
+    private void readPosition(){
+        Workspace.Box b=active.box;
+        posX=WindowPlacement.fraction(b.x,canvas.panX,availableWidth(),b.w);
+        posY=WindowPlacement.fraction(b.y,canvas.panY,availableHeight(),b.h);
+    }
+
     void setPosition(float nx, float ny, boolean persist) {
+        editing=fit=false;
+        maximized=null;
+        if(slots.size()>1 || mode==4){
+            Workspace.Box b=active.box;
+            int[] origin=Position.origin(availableWidth(),availableHeight(),b.w,b.h,nx,ny);
+            Workspace.Box[] boxes=new Workspace.Box[slots.size()];
+            for(int i=0;i<boxes.length;i++)boxes[i]=slots.get(i).box;
+            WindowPlacement.place(b,boxes,origin[0]+canvas.panX,origin[1]+canvas.panY,
+                    gap(),Ui.dp(this,prefs.getInt("ws.margin",16)));
+            mode=4;
+            applySize();
+            if(persist && (b.x+b.w<=canvas.panX || b.x>=canvas.panX+availableWidth()
+                    || b.y+b.h<=canvas.panY || b.y>=canvas.panY+availableHeight()))snap();
+            readPosition();
+            menu.refresh();
+            return;
+        }
         posX = Position.clamp01(nx);
         posY = Position.clamp01(ny);
         if (persist) {
@@ -848,6 +916,7 @@ public class HostActivity extends BaseActivity {
     }
 
     String positionNote() {
+        if(slots.size()>1 || mode==4)return "Adjustments use Freeform and keep other windows clear.";
         int aw = availableWidth(), ah = availableHeight();
         int[] s = windowSize(percent);
         boolean fx = aw - s[0] <= 0, fy = ah - s[1] <= 0;
@@ -867,7 +936,9 @@ public class HostActivity extends BaseActivity {
     void openPositionPanel() {
         cancelInput();
         menu.hide();
-        if(slots.size()>1 || mode==4)workspace();else positionPanel.show();
+        if(slots.size()>1 || mode==4)readPosition();
+        positionPanel.show();
+        bars.invalidate();
     }
 
     /** Brings the virtual display in line with the current surface, creating it if needed. */

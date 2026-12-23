@@ -2,6 +2,9 @@
 
 ## 2.0-dev (unreleased)
 
+- Separate per-window positioning from global Workspace settings. Manual adjustments preserve the other windows and avoid overlap.
+- Optional 1.25 dp window outlines with Off, While positioning (default) and Always visible modes.
+
 - Three independent display sessions, app selector and library picker.
 - Adaptive two-axis canvas, five layouts, edit mode, scrollbars and optional inertia.
 - Temporary overview and maximize, independent input and workspace restoration.

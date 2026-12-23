@@ -19,3 +19,7 @@ Before release finish physical regression, user acceptance, final version metada
 ## Wearer validation • 24 December
 
 Five modes reported physically tested on two models, recorded in HARDWARE-VALIDATION.md. No acceptance for release. Next separate the selected window controls from workspace settings and add persistent borders. The installed Dev APK matches the last recorded checksum.
+
+## Position and border checkpoint
+
+Window position and Workspace separated. Default transient borders and optional persistent outlines installed on Dev. See HARDWARE-VALIDATION.md for measured results and the early thermal stop. Both Dev and stable remain installed. Four legacy suites, 4,320 combined JVM layout and placement cases, the isolated code 6 → 7 update and Dev update passed. Official signing remains gated. Do not resume the heavy workload automatically. Investigate thermal behavior from a cooled baseline, then complete wearer checks. No main merge, release, tag or cleanup authorized.

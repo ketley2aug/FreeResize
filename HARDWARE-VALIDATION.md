@@ -30,3 +30,18 @@ The user physically tested the preceding FreeSize Dev build (6708e85) and report
 | XREAL 1S | 1920 × 1200, 2560 × 1080, 3840 × 1080, 1920 × 2160 (8:9) |
 
 The same five sizes are also in the JVM matrix. **Simulation only** covers 2560 × 1200, 3840 × 1200 and 1713 × 947. The earlier automated 1080p checks are separate evidence. This report does not establish input, audio, playback, thermal, reconnect or upgrade results, validation of later changes, or final acceptance.
+
+## Position and border revision • 24 December 2026
+
+Dev APK SHA-256 `456e5a20db158a64139818aef89f95c2be64d8931ed4b2426b1a5b3aeeda6eb7`. Same Dev signing certificate as the previous install. adb install -r succeeded alongside v1.5. Three existing apps restored. The V1231 reported HDMI 1920 × 2160 at 60 Hz. No mode override was issued. These are automated checks on this revision, separate from the earlier wearer report.
+
+* JVM tests passed for the four existing suites, 2,160 layout combinations, 2,160 selected-window placements, border policy and coordinate checks.
+* UI inspection showed different Window position and Workspace controls. Back returned to the main panel. A slider moved only the selected window from x=240 to x=58. An Edit layout drag returned it to x=240. SurfaceFlinger reported unchanged 1440 × 810 surfaces. Restored Vertical layout and the default border setting.
+* Edge pixel samples confirmed the positioning outline on the selected app only, disappearance on panel exit, visibility during drag and disappearance on release. Always visible showed edges on all three and Off suppressed the outline even inside Position. Adjacent black pixels remained black. No private screenshots were retained in Git.
+* Isolated test-only package update from v1.5 code 6 to v2 code 7 passed on Android 13 under a disposable certificate. Preserved synthetic size, ratio, position, density, input and Recent settings. A raw fixture initially failed because Android XML persisted extra indentation after a newline. Rereading the baseline before the update showed the same stored string across the upgrade and the same parsed app list. A separate process verified the persisted border key. No in-place official package update was attempted.
+
+### Thermal blocker
+
+The planned five-minute three-app run ended early. At the four-minute sample Android thermal status rose from 0 to 3 (severe). The thermal service subsequently reported a skin sensor near 55 °C. The Dev host was stopped via ADB and all three displays and active media tracks disappeared. This is not a stable-run pass. The device had already been in use before sampling. The data does not identify the cause or establish that the border or host caused the heating.
+
+[Aggregate samples](docs/v2/thermal-sample.txt) show the same three task IDs and displays through all 17 observations. Host PSS ranged from 99,878 to 107,583 KiB. At least two layers advanced each sampling interval. A hosted UID had an active media track at 15 of 17 observations. No claim of continuous playback, audible output, synchronization, decoder quality or audio focus follows from this telemetry. Repeat under controlled conditions after cooling, starting with a light baseline. Do not repeat the high-load configuration while severe status persists.

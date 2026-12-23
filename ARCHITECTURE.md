@@ -15,3 +15,9 @@ Each Slot owns a SurfaceView, shell binder, runtime display ID and component. On
 Workspace compares candidate bounding rectangles using normalized overflow. Freeform stores pixel positions and resolves intersections. Pan, Fit and Maximize use view translations and scale with clipping by the stage. Android applies the inverse transform to view-local input. Events are rebuilt before display-targeted injection. Only the active profile processes keyboard and gesture translation. The menu and black stage consume their own gestures.
 
 The v1.5 preference schema remains intact. New ws.* entries save workspace options, order, focus and offset. Freeform coordinates use per-component canvasX and canvasY keys. The isolated development package has independent preferences. A stable upgrade still needs migration testing.
+
+## Selected-window placement and outlines
+
+The position panel reads the selected rectangle relative to the visible viewport. In multi-app mode WindowPlacement considers the requested origin and the clear edges of neighboring rectangles. It chooses the closest collision-free candidate and commits the result to Freeform. Other windows stay in place. Single-app automatic layout retains the original normalized position preferences.
+
+The existing transparent scrollbar layer draws an inset 1.25 dp stroke in screen coordinates after view scaling. The outline does not change any LayoutParams, Surface dimensions, display allocation, pointer transform or hit region. The shared preference ws.borders stores Off (0), While positioning (1, default) or Always visible (2). Temporary visibility follows panel visibility or the dragged slot through release or cancellation.
