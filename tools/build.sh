@@ -28,13 +28,10 @@ if [ "${DEV_BUILD:-0}" = 1 ]; then
 fi
 aapt2 compile --dir $P/res -o $B/res.zip
 aapt2 link "${EXTRA[@]}" -I "$W/android-33.jar" --java $B/gen --manifest $B/AndroidManifest.xml -o $B/unaligned.apk $B/res.zip
-javac -nowarn -source 8 -target 8 -bootclasspath $J -d $B/classes $(find $P/java $B/gen $B/shizuku -name '*.java')
-if command -v d8 >/dev/null && ! command -v dalvik-exchange >/dev/null; then
+javac -nowarn --release 8 -classpath $J -d $B/classes $(find $P/java $B/gen $B/shizuku -name '*.java')
+command -v d8 >/dev/null || { echo "Android SDK D8 required"; exit 1; }
     (cd "$B/classes" && jar cf "$B/classes.jar" .)
     d8 --min-api 33 --lib "$J" --output "$B" "$B/classes.jar"
-else
-dalvik-exchange --dex --min-sdk-version=26 --output=$B/classes.dex $B/classes
-fi
 (cd $B && zip -q unaligned.apk classes.dex)
 zipalign -f -p 4 $B/unaligned.apk $B/aligned.apk
 apksigner sign --ks "$KS" --ks-pass pass:android --out $B/FreeSize.apk $B/aligned.apk

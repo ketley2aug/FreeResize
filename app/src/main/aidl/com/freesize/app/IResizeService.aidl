@@ -19,6 +19,7 @@ interface IResizeService {
     void setDiag(boolean on) = 9;
     String drainDiag(int maxChars) = 10;
     String focusReport() = 11;
+    IBinder openSession() = 12;
 
     void destroy() = 16777114; // reserved by Shizuku
 }

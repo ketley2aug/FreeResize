@@ -24,6 +24,7 @@ import java.lang.reflect.Method;
  * hands over, starts the target app on it, and forwards touch/back input.
  */
 public class ResizeService extends IResizeService.Stub {
+    @Override public android.os.IBinder openSession() { return new ResizeService(context); }
     private static final String TAG = "FreeSize";
 
     // Some of these DisplayManager flags are hidden, so the values are spelled out.

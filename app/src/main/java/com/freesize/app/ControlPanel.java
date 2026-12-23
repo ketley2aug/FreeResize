@@ -30,7 +30,9 @@ final class ControlPanel extends Overlay {
 
     private final HostActivity host;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final TextView subtitle;
+    private final TextView name,subtitle;
+    private final ImageView appIcon;
+    void cancelPending(){handler.removeCallbacks(apply);}
     private final Ui.SliderRow size;
     private Tile customTile;
     private final List<Tile> tiles = new ArrayList<>();
@@ -49,7 +51,7 @@ final class ControlPanel extends Overlay {
         // ---- header: app icon, name, "75% · 16:9 · Center", close panel ----
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView appIcon = new ImageView(c);
+        appIcon = new ImageView(c);
         if (host.appIcon() != null) {
             int px = Ui.dp(c, 34);
             appIcon.setImageDrawable(new BitmapDrawable(c.getResources(), AppIcons.circle(host.appIcon(), px * 2)));
@@ -58,7 +60,7 @@ final class ControlPanel extends Overlay {
         LinearLayout titles = new LinearLayout(c);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        TextView name = Ui.title(c, host.appLabel());
+        name = Ui.title(c, host.appLabel());
         name.setSingleLine();
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         subtitle = Ui.note(c, "");
@@ -152,7 +154,13 @@ final class ControlPanel extends Overlay {
             @Override public void run() { host.openPresetPanel(); } }), Ui.weight(c, 1f, 3));
         LinearLayout.LayoutParams mlp = Ui.fill();
         mlp.topMargin = Ui.dp(c, 6);
+        more.addView(button(c,"Workspace",R.drawable.ic_position,false,host::workspace),Ui.weight(c,1f,3));
         content.addView(more, mlp);
+        name.setOnClickListener(v->host.choose());
+        appIcon.setOnClickListener(v->host.choose());
+        View add=Ui.button(c,"Add app",R.drawable.ic_presets,false);
+        add.setOnClickListener(v->host.library());
+        row.addView(add,row.getChildCount()-1);
 
         // ---- application actions ----
         LinearLayout actions = new LinearLayout(c);
@@ -163,8 +171,8 @@ final class ControlPanel extends Overlay {
         actions.addView(button(c, "Restart", R.drawable.ic_restart, false, new Runnable() {
             @Override public void run() { hide(); host.restartApp(); } }), Ui.weight(c, 1f, 3));
         View closeApp = button(c, "Close App", R.drawable.ic_power, true, new Runnable() {
-            @Override public void run() { host.finish(); } });
-        closeApp.setContentDescription("Close the current app and return to the FreeSize library");
+            @Override public void run() { host.closeSelected(); } });
+        closeApp.setContentDescription("Close selected app");
         actions.addView(closeApp, Ui.weight(c, 1f, 3));
         LinearLayout.LayoutParams alp = Ui.fill();
         alp.topMargin = Ui.dp(c, 6);
@@ -192,6 +200,8 @@ final class ControlPanel extends Overlay {
     static String ratioName(int w, int h) { return w == 0 ? "Standard Screen" : w + ":" + h; }
 
     void refresh() {
+        name.setText(host.appLabel()+"  ▾");
+        appIcon.setImageDrawable(host.appIcon());
         int p = host.percent();
         size.setValue(p);
         subtitle.setText(p + "% · " + ratioName(host.ratioW(), host.ratioH()) + " · " + host.positionName());

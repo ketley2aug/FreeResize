@@ -48,6 +48,10 @@ jobs:
           echo '60be6880d7b2b526d654460d4ce6fa81bf23efaa28b02d901d0b63a01ccf4671  .work/android-35.jar' | sha256sum -c -
           cp .work/android-35.jar .work/android.jar
           { git rev-parse HEAD; git -C .work/Shizuku-API rev-parse HEAD; echo "$REV"; sha256sum .work/android*.jar; } | tee .work/build-inputs.txt
+      - name: Select Android dex compiler
+        run: |
+          sdkmanager "build-tools;35.0.1"
+          echo "$ANDROID_HOME/build-tools/35.0.1" >> "$GITHUB_PATH"
       - name: Run existing tests
         run: bash tools/test.sh
       - name: Compile with disposable CI signing key

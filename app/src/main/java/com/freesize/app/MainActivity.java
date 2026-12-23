@@ -354,6 +354,11 @@ public class MainActivity extends BaseActivity {
             refreshStatus();
             return;
         }
+        if (getIntent().getBooleanExtra("pick", false)) {
+            setResult(RESULT_OK, new Intent().putExtra(HostActivity.EXTRA_COMPONENT, app.component));
+            finish();
+            return;
+        }
         startActivity(new Intent(this, HostActivity.class).putExtra(HostActivity.EXTRA_COMPONENT, app.component));
     }
 
