@@ -27,3 +27,7 @@ Window position and Workspace separated. Default transient borders and optional 
 ## v2.0.0-beta.1
 
 The wearer approved the revised UI and overall experience for a public beta only. This supersedes the previous hold on beta preparation. Stable publication remains blocked by issue #10. Issue #11 tracks additional regression work. All local JVM suites and the isolated Android upgrade fixture passed with beta metadata. Production signing uses the existing protected workflow on milestone-e. Preserve main and the v1.5 release. See docs/v2/RELEASE.md for the release text. Verify GitHub publication and downloaded assets before any cleanup, which requires separate user confirmation.
+
+## Published public beta
+
+[FreeSize v2.0.0-beta.1](https://github.com/ketley2aug/FreeResize/releases/tag/v2.0.0-beta.1) was published as a prerelease from 25c05e0. [Artifact verification and cleanup review](docs/v2/BETA-VERIFICATION.md) records successful independent download, signature and checksum checks. Main and latest stable remain v1.5. Keep the thermal blocker open. No further stress testing or stable release is authorized by this checkpoint.
