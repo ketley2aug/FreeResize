@@ -8,7 +8,7 @@ Android 13, HDMI 1920 × 1080 at 90 Hz. FreeSize Dev installed alongside v1.5. N
 
 The JVM matrix covers eight simulated viewport sizes, five layouts, three counts, three orientation patterns, two gaps and three size profiles. It checks containment, separation, fit, pan limits and contraction after reducing to a small window on a rotated viewport. All 2160 cases passed.
 
-Pending physical checks include air mouse, keyboard, remote, media and audio, display reconnect, longer resource testing, signed upgrade and user acceptance. No other physical resolution verified.
+Pending physical checks include air mouse, keyboard, remote, media and audio, display reconnect, longer resource testing, signed upgrade and user acceptance.
 
 ## Follow-up development checks
 
@@ -18,4 +18,15 @@ Pending physical checks include air mouse, keyboard, remote, media and audio, di
 * With restore enabled an update of the isolated Dev APK reopened Clock and Shizuku in vertical layout at the saved offset. A later update restored Clock and Calculator with distinct dimensions.
 * tools/neckband.py passed twice, including on the latest local APK. Counts were 2, 3, 3 after Fit, then 2. Both original task and display IDs survived each transition. Local APK SHA-256 was 5cf498c5220a441f085e1162b0b7d4356d18ae4b32336c286b01e3bd1891625e. Disposable CI APKs have their own checksum.
 
-The two README images are real device captures using Clock and Calculator. No account apps were needed. Mouse-source ADB events do not validate Bluetooth ergonomics. Air mouse, external keyboard, remote, media, physical display reconnect, sustained load, full upgrade regression and wearer acceptance remain open. Simulated sizes were 1920×1080, 1920×1200, 2560×1080, 2560×1200, 3840×1080, 3840×1200, 1920×2160 and 1713×947.
+The two README images are real device captures using Clock and Calculator. No account apps were needed. Mouse-source ADB events do not validate Bluetooth ergonomics. Air mouse, external keyboard, remote, media, physical display reconnect, sustained load, full upgrade regression and wearer acceptance remain open. The JVM suite used 1920×1080, 1920×1200, 2560×1080, 2560×1200, 3840×1080, 3840×1200, 1920×2160 and 1713×947.
+
+## Wearer report • 24 December 2026
+
+The user physically tested the preceding FreeSize Dev build (6708e85) and reported satisfaction with Horizontal, Vertical, Mixed and Freeform layouts across the testing session. The report did not enumerate individual layout and mode combinations.
+
+| Glasses | Physically user-tested display modes |
+| --- | --- |
+| XREAL XBX-A01+ | 1920 × 1080 |
+| XREAL 1S | 1920 × 1200, 2560 × 1080, 3840 × 1080, 1920 × 2160 (8:9) |
+
+The same five sizes are also in the JVM matrix. **Simulation only** covers 2560 × 1200, 3840 × 1200 and 1713 × 947. The earlier automated 1080p checks are separate evidence. This report does not establish input, audio, playback, thermal, reconnect or upgrade results, validation of later changes, or final acceptance.

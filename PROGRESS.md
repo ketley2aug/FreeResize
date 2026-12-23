@@ -15,3 +15,7 @@ Pinned compiler run 51396375006 passed. Added compact workspace dialogs, automat
 Continue on develop/v2.0. Check latest CI and wearer feedback before more device interaction. The installed development certificate is local to the original workspace. Reuse cache/dev.jks via the local scripts/build there. A different disposable CI signing identity cannot upgrade it. Stable v1.5 and the protected official signing environment remain untouched. No project-specific system installation or global shell edits. The SDK, GitHub CLI, ADB and macOS may maintain their own normal state outside the workspace.
 
 Before release finish physical regression, user acceptance, final version metadata, CI, signing, certificate and upgrade verification. Do not merge, tag or publish while gates remain open. Verify published downloads and preserve a cleanup report before requesting separate Trash confirmation.
+
+## Wearer validation • 24 December
+
+Five modes reported physically tested on two models, recorded in HARDWARE-VALIDATION.md. No acceptance for release. Next separate the selected window controls from workspace settings and add persistent borders. The installed Dev APK matches the last recorded checksum.
