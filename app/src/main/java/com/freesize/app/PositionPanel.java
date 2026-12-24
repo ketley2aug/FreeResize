@@ -23,7 +23,7 @@ final class PositionPanel extends Overlay {
         super(host, 500);
         this.host = host;
         Context c = host;
-        subHeader("Window position", "Position the selected app. Drag windows in Edit layout.", new View.OnClickListener() {
+        subHeader("Window Position", "Position the selected app. Drag windows in Edit layout.", new View.OnClickListener() {
             @Override public void onClick(View v) { host.backToPanel(); }
         });
 

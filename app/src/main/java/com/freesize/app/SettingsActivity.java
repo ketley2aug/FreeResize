@@ -16,14 +16,14 @@ import rikka.shizuku.Shizuku;
 
 /** Global settings in compact glass cards: shortcuts, display, window sizes, diagnostics, Shizuku, about. */
 public class SettingsActivity extends BaseActivity {
-    private static final String VERSION_NAME = "2.0.0-beta.1";
-    private static final String[] FOCUS = {"Auto", "Own focus ON", "Own focus OFF"};
+    private static final String[] FOCUS = {"Automatic", "Keep focus on FreeSize", "Let Android manage focus"};
     private static final String[] FOCUS_DESC = {
-            "Own focus only on Android 14 and later.",
+            "Use the compatibility focus setting on Android 14 and later.",
             "Keeps physical Home working while an app is open. Recommended for the VITURE Neckband.",
-            "Never set the own-focus flag."};
+            "Do not change Android’s usual focus handling."};
 
     private static int savedScroll;
+    private boolean advancedOpen;
     private ShortcutSettings shortcuts;
     private final View[] focus = new View[3];
     private Ui.Toggle record, immersive;
@@ -65,7 +65,7 @@ public class SettingsActivity extends BaseActivity {
         });
         header.addView(back);
         TextView t = Ui.text(this, Ui.T_TITLE, Ui.TEXT, true);
-        t.setText("Settings");
+        t.setText("Global Settings");
         t.setPadding(Ui.dp(this, 12), 0, 0, 0);
         header.addView(t);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(w, -2);
@@ -99,7 +99,11 @@ public class SettingsActivity extends BaseActivity {
             }
         });
         disp.addView(immersive, Ui.fillGap(this));
-        disp.addView(Ui.section(this, "Display focus"));
+        col.addView(card("Display", disp).root, Ui.fillGap(this));
+
+        LinearLayout advancedFocus = new LinearLayout(this);
+        advancedFocus.setOrientation(LinearLayout.VERTICAL);
+        advancedFocus.addView(Ui.section(this, "Keyboard & Remote Focus"));
         LinearLayout fc = new LinearLayout(this);
         for (int i = 0; i < 3; i++) {
             final int idx = i;
@@ -112,18 +116,17 @@ public class SettingsActivity extends BaseActivity {
             });
             fc.addView(focus[i], Ui.weight(this, 1f, 3));
         }
-        disp.addView(fc, Ui.fill());
+        advancedFocus.addView(fc, Ui.fill());
         TextView fn = Ui.note(this, "Focus changes apply the next time you open an app.");
         fn.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
-        disp.addView(fn, Ui.fill());
-        col.addView(card("Display", disp).root, Ui.fillGap(this));
+        advancedFocus.addView(fn, Ui.fill());
 
         // ---- appearance ----
         col.addView(card("Appearance", PersonalizationCards.appearance(this, new Runnable() {
             @Override public void run() { rebuild(); } })).root, Ui.fillGap(this));
 
         // ---- default window settings ----
-        col.addView(card("Default window settings", PersonalizationCards.defaults(this)).root, Ui.fillGap(this));
+        col.addView(card("App Window Defaults", PersonalizationCards.defaults(this)).root, Ui.fillGap(this));
 
         // ---- window sizes ----
         LinearLayout ws = new LinearLayout(this);
@@ -149,6 +152,18 @@ public class SettingsActivity extends BaseActivity {
         clp.topMargin = Ui.dp(this, 8);
         ws.addView(clr, clp);
         col.addView(card("Window sizes and recent apps", ws).root, Ui.fillGap(this));
+
+        // ---- guide and tips ----
+        LinearLayout guide = new LinearLayout(this);
+        guide.setOrientation(LinearLayout.VERTICAL);
+        Ui.Toggle autoTips = new Ui.Toggle(this, "Show helpful tips", "Turn off to skip all future automatic tips; the guide is still available.");
+        autoTips.set(Tips.enabled(this));
+        autoTips.setListener(on -> Tips.setEnabled(this, on));
+        guide.addView(autoTips, Ui.fillGap(this));
+        View readGuide = Ui.button(this, "Open Guide & Tips", 0, false);
+        readGuide.setOnClickListener(v -> Tips.guide(this, 0));
+        guide.addView(readGuide, Ui.fill());
+        col.addView(card("Guide & Tips", guide).root, Ui.fillGap(this));
 
         // ---- diagnostics ----
         LinearLayout dg = new LinearLayout(this);
@@ -183,27 +198,53 @@ public class SettingsActivity extends BaseActivity {
         row.addView(save, wrap());
         row.addView(share, wrap());
         dg.addView(row, Ui.fill());
-        TextView dn = Ui.note(this, "Capture focus state is in an app's panel: Input settings. Logs stay on this device unless you share them.");
+        TextView dn = Ui.note(this, "Capture focus state is in an app's panel: App Controls. Logs stay on this device unless you share them.");
         dn.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
         dg.addView(dn, Ui.fill());
-        col.addView(card("Diagnostics", dg).root, Ui.fillGap(this));
+        LinearLayout advanced = new LinearLayout(this);
+        advanced.setOrientation(LinearLayout.VERTICAL);
+        advancedOpen = state != null && state.getBoolean("advancedOpen");
+        View advancedButton = Ui.button(this, advancedOpen ? "Hide Advanced Settings" : "Show Advanced Settings", R.drawable.ic_tune, false);
+        advanced.addView(advancedButton, Ui.fillGap(this));
+        LinearLayout advancedBody = new LinearLayout(this);
+        advancedBody.setOrientation(LinearLayout.VERTICAL);
+        advancedBody.addView(advancedFocus, Ui.fillGap(this));
+        advancedBody.addView(card("Troubleshooting Logs", dg).root, Ui.fillGap(this));
+        advancedBody.setVisibility(advancedOpen ? View.VISIBLE : View.GONE);
+        advanced.addView(advancedBody, Ui.fill());
+        advancedButton.setOnClickListener(v -> {
+            advancedOpen = !advancedOpen;
+            advancedBody.setVisibility(advancedOpen ? View.VISIBLE : View.GONE);
+            Ui.setLabel(advancedButton, advancedOpen ? "Hide Advanced Settings" : "Show Advanced Settings");
+        });
+        col.addView(card("Advanced Settings", advanced).root, Ui.fillGap(this));
 
         // ---- shizuku + about ----
         LinearLayout sz = new LinearLayout(this);
         sz.setOrientation(LinearLayout.VERTICAL);
         shizuku = Ui.body(this, "");
         sz.addView(shizuku, Ui.fill());
-        TextView about = Ui.body(this, "FreeSize " + VERSION_NAME + "  ·  " + getPackageName());
+        TextView about = Ui.body(this, "FreeSize " + versionName() + "  ·  " + getPackageName());
         about.setPadding(0, Ui.dp(this, 8), 0, 0);
         sz.addView(about, Ui.fill());
         TextView dev = Ui.note(this, Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
                 + " (API " + Build.VERSION.SDK_INT + ")");
         dev.setPadding(0, Ui.dp(this, 2), 0, 0);
         sz.addView(dev, Ui.fill());
-        col.addView(card("Shizuku and about", sz).root, Ui.fillGap(this));
+        col.addView(card("About FreeSize & Shizuku", sz).root, Ui.fillGap(this));
 
         setContentView(page);
         refresh();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("advancedOpen", advancedOpen);
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return ""; }
     }
 
     private LinearLayout.LayoutParams wrap() {

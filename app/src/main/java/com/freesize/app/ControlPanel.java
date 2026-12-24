@@ -115,7 +115,7 @@ final class ControlPanel extends Overlay {
                     }
                 });
                 tiles.add(t);
-                float wgt = rw == 0 ? 2f : 1f; // "Standard Screen" gets two slots
+                float wgt = rw == 0 ? 2f : 1f; // "Match Screen" gets two slots
                 tilesRow.addView(t, tileLp(c, wgt));
                 slots += (int) wgt;
             }
@@ -136,9 +136,9 @@ final class ControlPanel extends Overlay {
 
         // ---- position / input / shortcuts ----
         LinearLayout settings = new LinearLayout(c);
-        settings.addView(button(c, "Window position", R.drawable.ic_position, false, new Runnable() {
+        settings.addView(button(c, "Window Position", R.drawable.ic_position, false, new Runnable() {
             @Override public void run() { host.openPositionPanel(); } }), Ui.weight(c, 1f, 3));
-        settings.addView(button(c, "Input settings", R.drawable.ic_tune, false, new Runnable() {
+        settings.addView(button(c, "App Controls", R.drawable.ic_tune, false, new Runnable() {
             @Override public void run() { host.openInputMenu(); } }), Ui.weight(c, 1f, 3));
         settings.addView(button(c, "Menu shortcuts", R.drawable.ic_remote, false, new Runnable() {
             @Override public void run() { host.openShortcutPanel(); } }), Ui.weight(c, 1f, 3));
@@ -148,7 +148,7 @@ final class ControlPanel extends Overlay {
 
         // ---- scaling / presets ----
         LinearLayout more = new LinearLayout(c);
-        more.addView(button(c, "Display scaling", R.drawable.ic_scale, false, new Runnable() {
+        more.addView(button(c, "App Content Scaling", R.drawable.ic_scale, false, new Runnable() {
             @Override public void run() { host.openScalingPanel(); } }), Ui.weight(c, 1f, 3));
         more.addView(button(c, "Window presets", R.drawable.ic_presets, false, new Runnable() {
             @Override public void run() { host.openPresetPanel(); } }), Ui.weight(c, 1f, 3));
@@ -197,7 +197,7 @@ final class ControlPanel extends Overlay {
 
     static boolean isBuiltIn(int w, int h) { return Ratios.isBuiltIn(w, h); }
 
-    static String ratioName(int w, int h) { return w == 0 ? "Standard Screen" : w + ":" + h; }
+    static String ratioName(int w, int h) { return w == 0 ? "Match Screen" : w + ":" + h; }
 
     void refresh() {
         name.setText(host.appLabel()+"  ▾");
@@ -236,7 +236,7 @@ final class ControlPanel extends Overlay {
             shape = new Shape(c, rw <= 0 ? 1.78f : (float) rw / rh);
             addView(shape, new LayoutParams(-1, Ui.dp(c, 24)));
             label = Ui.text(c, Ui.T_SMALL, Ui.TEXT, true);
-            label.setText(rw < 0 ? "Custom" : rw == 0 ? "Standard Screen" : rw + ":" + rh);
+            label.setText(rw < 0 ? "Custom" : rw == 0 ? "Match Screen" : rw + ":" + rh);
             label.setSingleLine();
             label.setGravity(Gravity.CENTER);
             label.setPadding(0, Ui.dp(c, 3), 0, 0);

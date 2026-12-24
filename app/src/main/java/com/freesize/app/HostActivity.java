@@ -44,6 +44,7 @@ public class HostActivity extends BaseActivity {
     private FrameLayout stage;
     private SurfaceView surfaceView;
     private ControlPanel menu;
+    private Tips tips;
     private ShortcutPanel shortcutPanel;
     private PositionPanel positionPanel;
     private CustomRatioPanel ratioPanel;
@@ -122,6 +123,7 @@ public class HostActivity extends BaseActivity {
 
         stage = new FrameLayout(this);
         stage.setBackgroundColor(Color.BLACK);
+        tips = new Tips(this, stage);
 
         mode=prefs.getInt("ws.mode",0);
         borderMode=prefs.getInt("ws.borders",WindowPlacement.POSITIONING);
@@ -209,8 +211,7 @@ public class HostActivity extends BaseActivity {
             fail("Shizuku is not ready: " + e.getMessage());
             return;
         }
-        Toast.makeText(this, "Long-press the black area for options.",
-                Toast.LENGTH_LONG).show();
+        // Contextual tips begin only after a hosted app is successfully launched.
     }
 
     /** Host keeps the validated v1.3 hide-bars behaviour when Immersive Mode is off. */
@@ -454,6 +455,7 @@ public class HostActivity extends BaseActivity {
                             if(active==this){displayCreated=true;targetDisplay=result;}
                             recordRecent(id);
                             Diag.add("SESSION ready display="+display);
+                            if (!anyMenu() && tips != null) tips.showForWindowCount(slots.size());
                         });
                     }else{
                         endpoint.resizeDisplay(w,h,d);
@@ -796,9 +798,9 @@ public class HostActivity extends BaseActivity {
             fit?"Actual size":"Fit all apps","Center selected app",
             "Spacing · "+prefs.getInt("ws.gap",16)+" dp","Margin · "+prefs.getInt("ws.margin",16)+" dp",
             "Scrollbars · "+new String[]{"Auto-hide","Always","Disabled"}[bars.setting()],
-            "Snap edges · "+prefs.getBoolean("ws.snap",true),"Auto-center · "+prefs.getBoolean("ws.center",true),
+            "Snap edges · "+prefs.getBoolean("ws.snap",true),"Automatically centre windows · "+prefs.getBoolean("ws.center",true),
             "Restore on launch · "+prefs.getBoolean("ws.restore",false),
-            "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false),
+            "Smooth Canvas Scrolling · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false),
             "Close all apps"};
         WorkspaceDialog.show(this,"Workspace",options,12,i->{
             dismissMenus();
@@ -1266,6 +1268,7 @@ public class HostActivity extends BaseActivity {
     void showMenu(String source) {
         stopPan();
         cancelInput();
+        if (tips != null) tips.dismiss();
         Diag.add("MENU open via " + source);
         logGeometry("menu open");
         menu.show();
@@ -1441,6 +1444,7 @@ public class HostActivity extends BaseActivity {
         if(scalingPanel!=null)scalingPanel.cancelPending();
         if(watch!=null)watch.stop();
         Diag.add("HOST shutdown");
+        if (tips != null) tips.dismiss();
         handler.removeCallbacksAndMessages(null);
         clearPreview();
         cancelInput();
