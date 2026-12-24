@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 • version code 8
+
+- Up to three independent apps on the adaptive two-axis workspace, now with orientation-aware Automatic layout and explicit Freeform confirmation.
+- Per-window hover toolbar and nine-action workspace dock: original native icons, static frosted capsules, clear spacing, hover/focus highlights and distinct Layout and Workspace Overview icons.
+- Context-aware menu anchoring, ratio dropdown, named saved workspaces, app library indicators, persistent skip-all tips and simpler terminology.
+- Defaults: bottom-left corner long press, Android-managed focus, always-visible window outlines. Close All Apps requires confirmation.
+- Existing app library search, favourites, recents, dynamic refresh and per-app preferences retained.
+- Owner accepted the Polish and Visual development builds; 12 automated suites passed on Visual. Final signed installation and extended thermal validation are separate from that acceptance.
+- **Known limitation:** severe throttling observed with three media windows at 1920 × 2160. Avoid this workload; stop if hot or warned and allow cooling. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) remains open. No thermal fix is claimed.
+
 ## 2.0.0-beta.1 • public prerelease • version code 7
 
 **Thermal warning.** Severe throttling interrupted the three-window media run. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) blocks stable release.

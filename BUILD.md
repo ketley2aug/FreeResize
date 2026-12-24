@@ -1,4 +1,4 @@
-# FreeSize 2.0.0-beta.1 build and verification
+# FreeSize 2.1.0 build and verification
 
 The supported path is the manual toolchain in .github/workflows/build.yml. Pushes to develop/v2.0 automatically run JVM tests, compile, verify and archive a disposable test APK, build inputs, checksums and licenses. The protected signing environment remains limited by the existing manual trusted-ref job. Do not supply any official credentials to a development run.
 
@@ -15,15 +15,15 @@ aapt dump badging .work/build/FreeSize.apk | head -1
 apksigner verify --verbose --print-certs .work/build/FreeSize.apk
 ```
 
-Verify com.freesize.workspace, version 2.0.0-beta.1 and a test certificate before installing with adb install -r .work/build/FreeSize.apk. Grant Shizuku separately. The local SDK supplies d8. For exact CI dex inputs use the workflow's checksum-verified R8_JAR. The Gradle path is unverified and does not isolate the application ID.
+Verify com.freesize.workspace, version 2.1.0 and a test certificate before installing with adb install -r .work/build/FreeSize.apk. Grant Shizuku separately. The local SDK supplies d8. For exact CI dex inputs use the workflow's checksum-verified R8_JAR. The Gradle path is unverified and does not isolate the application ID.
 
 Run python3 tools/neckband.py with an authorized V1231 at 1080p, English UI, only Calculator and Clock in the Dev workspace, no menu open, black top-left margin, Shizuku visible in the first library page and restoration of their settings already complete. The test temporarily opens Shizuku, fits all windows and closes only Shizuku. It compares resumed display and task IDs without saving UI dumps.
 
-## Official beta
+## Official 2.1.0
 
-After development CI passes, use the existing milestone-e trusted release branch and manual build.yml workflow with original_signing enabled. Keep the official-signing environment and reviewer controls in place. The build job tests with a disposable key. The protected job verifies the unsigned input and signs it separately. Distribute only the verified original-signed APK, checksums and notices. Keep v1.5 as the latest stable release.
+After development CI passes, use the protected main branch and manual build.yml workflow with original_signing enabled. Keep the official-signing environment and reviewer controls in place. The build job tests with a disposable key. The protected job verifies the unsigned input and signs it separately. Distribute only the verified original-signed APK, checksums and notices. The optional publish_release input is restricted to main and requires original_signing; publication uses only the successfully verified official-signing artifact. Never publish the disposable CI APK.
 
-Verify the APK with `apksigner verify --verbose --print-certs` and `aapt dump badging`. Require com.freesize.app, versionName 2.0.0-beta.1, code 7, minimum API 33, target 35, v3 signature and the v1.5 signing certificate SHA-256 `65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6`. Match the tag to the workflow commit. Download the published assets and repeat signature and checksum verification.
+Verify the APK with `apksigner verify --verbose --print-certs` and `aapt dump badging`. Require com.freesize.app, versionName 2.1.0, code 8, minimum API 33, target 35, v3 signature and the v1.5 signing certificate SHA-256 `65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6`. Match the tag to the workflow commit. Download the published assets and repeat signature and checksum verification.
 
 ## Regression tools
 

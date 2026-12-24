@@ -10,6 +10,10 @@ on:
         description: 'Sign with original FreeSize key (main or milestone-e only)'
         type: boolean
         default: false
+      publish_release:
+        description: 'Publish FreeSize 2.1.0 from main after protected original signing'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -17,6 +21,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Reject publication outside approved path
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release && (!inputs.original_signing || github.ref != 'refs/heads/main')
+        run: exit 1
       - name: Reject signing outside trusted branches
         if: github.event_name == 'workflow_dispatch' && inputs.original_signing && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/milestone-e'
         run: exit 1
@@ -62,6 +69,15 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/develop/v2.0 ]]; then export DEV_BUILD=1; fi
           KEYSTORE="$RUNNER_TEMP/ci.jks" bash tools/build.sh
           apksigner verify --verbose --print-certs .work/build/FreeSize.apk
+          if grep -q "versionName '2.1.0'" app/build.gradle; then
+            aapt dump badging .work/build/FreeSize.apk | tee .work/badging.txt
+            if [[ "$GITHUB_REF" != refs/heads/develop/v2.0 ]]; then
+              grep -F "package: name='com.freesize.app' versionCode='8' versionName='2.1.0'" .work/badging.txt
+            fi
+            bytes=$(wc -c < .work/build/FreeSize.apk)
+            echo "APK size: $bytes bytes"
+            test "$bytes" -lt 256000
+          fi
           mkdir -p ci-output
           cp .work/build/FreeSize.apk ci-output/FreeSize-CI-TEST-ONLY.apk
           cp .work/build-inputs.txt ci-output/
@@ -130,3 +146,39 @@ jobs:
           path: official-output/
           if-no-files-found: error
           retention-days: 7
+  publish-release:
+    needs: official-signing
+    if: github.event_name == 'workflow_dispatch' && inputs.original_signing && inputs.publish_release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FreeSize-original-signed
+          path: official-output
+      - name: Verify original-signed artifact before publication
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y apksigner aapt
+          cd official-output
+          sha256sum -c SHA256SUMS.txt
+          test "$(head -n 1 build-inputs.txt)" = "$GITHUB_SHA"
+          aapt dump badging FreeSize-original-signed.apk | tee badging.txt
+          grep -F "package: name='com.freesize.app' versionCode='8' versionName='2.1.0'" badging.txt
+          apksigner verify --verbose --print-certs FreeSize-original-signed.apk | tee signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 65639e5306e5dc2dad6b38cc8f85fb0fdabc28b06370435714826d0ee92c16c6' signature.txt
+          test "$(wc -c < FreeSize-original-signed.apk)" -lt 256000
+          mv FreeSize-original-signed.apk FreeSize-2.1.0.apk
+          sha256sum FreeSize-2.1.0.apk > SHA256SUMS.txt
+      - name: Publish release and verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v2.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "FreeSize 2.1.0" --notes-file docs/v2.1/RELEASE-NOTES.md --latest official-output/FreeSize-2.1.0.apk official-output/SHA256SUMS.txt official-output/LICENSE official-output/THIRD_PARTY_NOTICES.md official-output/signature.txt official-output/badging.txt official-output/build-inputs.txt
