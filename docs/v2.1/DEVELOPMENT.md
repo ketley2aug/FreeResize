@@ -17,4 +17,4 @@ Preserve working app search, favourites, recents, automatic package refresh, app
 
 Terminology: Mouse Mode; Standard Mouse (not default); Smart Mouse; Touch Mode (existing default); D-pad Mouse Scrolling; Freeform; Global Settings; Android Home Screen (workspace dock); Guide & Tips, including persistent Skip all tips and explicit re-enable. Named workspace restore means app/layout settings, not arbitrary internal app state.
 
-Branding: use FreeSize in all user-facing copy, artifacts and displays. Git repository rename from FreeResize to FreeSize should preserve history, releases, existing official identity and protection. Update local remotes and repository URLs only after the rename is verified. No new repository or APK package migration.
+Branding: use FreeSize in all user-facing copy, artifacts and displays. Git repository was renamed from FreeResize to FreeSize, preserving history, releases, existing official identity and protection. Update local remotes and repository URLs only after the rename is verified. No new repository or APK package migration.

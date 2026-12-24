@@ -8,11 +8,11 @@
 - Defaults: bottom-left corner long press, Android-managed focus, always-visible window outlines. Close All Apps requires confirmation.
 - Existing app library search, favourites, recents, dynamic refresh and per-app preferences retained.
 - Owner accepted the Polish and Visual development builds; 12 automated suites passed on Visual. Final signed installation and extended thermal validation are separate from that acceptance.
-- **Known limitation:** severe throttling observed with three media windows at 1920 × 2160. Avoid this workload; stop if hot or warned and allow cooling. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) remains open. No thermal fix is claimed.
+- **Known limitation:** severe throttling observed with three media windows at 1920 × 2160. Avoid this workload; stop if hot or warned and allow cooling. [Issue #10](https://github.com/ketley2aug/FreeSize/issues/10) remains open. No thermal fix is claimed.
 
 ## 2.0.0-beta.1 • public prerelease • version code 7
 
-**Thermal warning.** Severe throttling interrupted the three-window media run. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) blocks stable release.
+**Thermal warning.** Severe throttling interrupted the three-window media run. [Issue #10](https://github.com/ketley2aug/FreeSize/issues/10) blocks stable release.
 
 - Separate per-window positioning from global Workspace settings. Manual adjustments preserve the other windows and avoid overlap.
 - Optional 1.25 dp window outlines with Off, While positioning (default) and Always visible modes.
