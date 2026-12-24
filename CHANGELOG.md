@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1.0 • version code 8
+
+- Up to three independent apps on the adaptive two-axis workspace, now with orientation-aware Automatic layout and explicit Freeform confirmation.
+- Per-window hover toolbar and nine-action workspace dock: original native icons, static frosted capsules, clear spacing, hover/focus highlights and distinct Layout and Workspace Overview icons.
+- Context-aware menu anchoring, ratio dropdown, named saved workspaces, app library indicators, persistent skip-all tips and simpler terminology.
+- Defaults: bottom-left corner long press, Android-managed focus, always-visible window outlines. Close All Apps requires confirmation.
+- Existing app library search, favourites, recents, dynamic refresh and per-app preferences retained.
+- Owner accepted the Polish and Visual development builds; 12 automated suites passed on Visual. Final signed installation and extended thermal validation are separate from that acceptance.
+- **Known limitation:** severe throttling observed with three media windows at 1920 × 2160. Avoid this workload; stop if hot or warned and allow cooling. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) remains open. No thermal fix is claimed.
+
+## 2.0.0-beta.1 • public prerelease • version code 7
+
+**Thermal warning.** Severe throttling interrupted the three-window media run. [Issue #10](https://github.com/ketley2aug/FreeResize/issues/10) blocks stable release.
+
+- Separate per-window positioning from global Workspace settings. Manual adjustments preserve the other windows and avoid overlap.
+- Optional 1.25 dp window outlines with Off, While positioning (default) and Always visible modes.
+
+- Three independent display sessions, app selector and library picker.
+- Adaptive two-axis canvas, five layouts, edit mode, scrollbars and optional inertia.
+- Temporary overview and maximize, independent input and workspace restoration.
+- Isolated development APK, pinned D8 and JVM plus hardware smoke tests.
+
 ## 1.5 (versionCode 6) - Milestone E: personalization and advanced controls
 - Panel opacity default 97%; group labels measured to stay on one line; control panel still has no scrolling.
 - Library tabs All Apps / Favourites / Recent (long-press to favourite; recent recorded only on successful launch, max 20, Clear with confirmation, also in Settings).

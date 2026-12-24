@@ -1,0 +1,96 @@
+name: FreeSize 2.1 development verification
+on:
+  push:
+    branches: ['feature/v2.1-*', 'develop/v2.1', 'integration/v2.1-*']
+  pull_request:
+    branches: ['develop/v2.1']
+permissions:
+  contents: read
+concurrency:
+  group: freesize-v21-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aapt aidl zipalign apksigner
+          for tool in aapt2 aidl zipalign apksigner; do command -v "$tool"; done
+      - name: Fetch and record dependency revisions
+        run: |
+          set -euo pipefail
+          mkdir -p .work
+          git init .work/Shizuku-API
+          git -C .work/Shizuku-API fetch --depth 1 https://github.com/RikkaApps/Shizuku-API.git 5ab1d6f844ca6d24fff691bdaa3bc44c308ce1ca
+          git -C .work/Shizuku-API checkout --detach FETCH_HEAD
+          REV=262f6ae931160011572a5adfe4ec6302585e8f60
+          test "${#REV}" = 40
+          for api in 33 35; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/Reginer/aosp-android-jar/$REV/android-$api/android.jar" -o ".work/android-$api.jar"
+          done
+          echo '46c79d276c46cb9b32e6567dbe9a9f70c8e236eac0a3e1d8bcf3ff25c16a3805  .work/android-33.jar' | sha256sum -c -
+          echo '60be6880d7b2b526d654460d4ce6fa81bf23efaa28b02d901d0b63a01ccf4671  .work/android-35.jar' | sha256sum -c -
+          cp .work/android-35.jar .work/android.jar
+          { git rev-parse HEAD; git -C .work/Shizuku-API rev-parse HEAD; echo "$REV"; sha256sum .work/android*.jar; } | tee .work/build-inputs.txt
+      - name: Select Android dex compiler
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/r8-releases/raw/8.6.27/r8.jar -o .work/r8.jar
+          echo 'fe1e15d8d1dd2cdb43d6d62c6982534466439d5c1a68889a3aa4acf8a944393f  .work/r8.jar' | sha256sum -c -
+          sha256sum .work/r8.jar >> .work/build-inputs.txt
+          echo "R8_JAR=$PWD/.work/r8.jar" >> "$GITHUB_ENV"
+      - name: Run existing tests
+        run: bash tools/test.sh
+      - name: Select isolated variant
+        shell: bash
+        run: |
+          case "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" in
+            feature/v2.1-a) variant=a;;
+            feature/v2.1-b) variant=b;;
+            feature/v2.1-c) variant=c;;
+            feature/v2.1-d) variant=d;;
+            feature/v2.1-polish) variant=polish;;
+            feature/v2.1-visual) variant=visual;;
+            develop/v2.1|integration/v2.1-*) variant=integration;;
+            *) echo "Unexpected branch"; exit 1;;
+          esac
+          echo "DEV_VARIANT=$variant" >> "$GITHUB_ENV"
+      - name: Compile with disposable CI signing key
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 30 -dname "CN=FreeSize CI TEST ONLY"
+          KEYSTORE="$RUNNER_TEMP/ci.jks" bash tools/build.sh
+          apk=.work/build/FreeSize.apk
+          aapt dump badging "$apk" | tee .work/badging.txt
+          grep -F "package: name='com.freesize.dev.$DEV_VARIANT'" .work/badging.txt
+          grep -F "versionName='2.1.0-dev'" .work/badging.txt
+          apksigner verify --verbose --print-certs "$apk" | tee .work/signature.txt
+          bytes=$(wc -c < "$apk")
+          echo "APK size: $bytes bytes (public beta: 148812 bytes)" | tee .work/apk-size.txt
+          if [ "$bytes" -gt 256000 ]; then
+            echo "::warning::APK exceeded the 250 KiB development target; review size growth."
+          fi
+          test "$bytes" -le 307200
+          if [ "$DEV_VARIANT" = visual ]; then
+            test "$bytes" -lt 256000
+          fi
+          mkdir -p ci-output
+          cp "$apk" "ci-output/FreeSize-2.1-$DEV_VARIANT-TEST.apk"
+          cp .work/build-inputs.txt .work/badging.txt .work/signature.txt .work/apk-size.txt ci-output/
+          cp LICENSE THIRD_PARTY_NOTICES.md ci-output/
+          (cd ci-output && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FreeSize-2.1-${{ env.DEV_VARIANT }}-TEST
+          path: ci-output/
+          if-no-files-found: error
+          retention-days: 14

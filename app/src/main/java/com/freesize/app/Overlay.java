@@ -8,7 +8,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 /**
- * Floating glass panel centred over the stage. A fixed header on top and a body below that scrolls only
+ * Floating glass panel anchored within the stage. A fixed header on top and a body below that scrolls only
  * if the content is taller than the display. Appears only when opened, never dims or resizes the hosted
  * app, and never blocks input once hidden (the fade runs while the view is already inert).
  */
@@ -25,7 +25,23 @@ class Overlay {
 
     Overlay(Context c, float widthDp) {
         ctx = c;
-        view = new FrameLayout(c);
+        view = new FrameLayout(c) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)getChildAt(0).getLayoutParams();
+                lp.width = Math.max(1, Math.min(Ui.dp(c, widthDp),
+                        MeasureSpec.getSize(widthSpec) - lp.leftMargin - lp.rightMargin));
+                super.onMeasure(widthSpec, heightSpec);
+            }
+
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                View child = getChildAt(0);
+                MenuAnchor anchor = ((HostActivity)c).menuAnchor;
+                int gap = Ui.dp(c, 14);
+                int w = child.getMeasuredWidth(), h = child.getMeasuredHeight();
+                int x = anchor.left(r-l, w, gap), y = anchor.top(b-t, h, gap);
+                child.layout(x, y, x+w, y+h);
+            }
+        };
         view.setVisibility(View.GONE);
         view.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); }
@@ -53,8 +69,7 @@ class Overlay {
         // weight 1 + height 0: shrinks to fit when the panel is capped by the display height
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        int w = Math.min((int) (c.getResources().getDisplayMetrics().widthPixels * 0.94f), Ui.dp(c, widthDp));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2);
         int m = Ui.dp(c, 14);
         lp.setMargins(m, m, m, m);
         view.addView(panel, lp);
@@ -71,7 +86,9 @@ class Overlay {
         onShow();
         panel.animate().cancel();
         view.setVisibility(View.VISIBLE);
+        view.requestLayout();
         view.setClickable(true);
+        refreshWindowChrome();
         panel.setAlpha(0f);
         panel.setScaleX(0.96f);
         panel.setScaleY(0.96f);
@@ -86,6 +103,7 @@ class Overlay {
         if (!showing) return;
         showing = false;
         view.setClickable(false); // input passes through immediately
+        refreshWindowChrome();
         panel.animate().cancel();
         panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(Ui.ANIM_OUT).withEndAction(new Runnable() {
             @Override public void run() { if (!showing) view.setVisibility(View.GONE); }
@@ -97,6 +115,11 @@ class Overlay {
         panel.animate().cancel();
         view.setClickable(false);
         view.setVisibility(View.GONE);
+        refreshWindowChrome();
+    }
+
+    private void refreshWindowChrome(){
+        if(ctx instanceof HostActivity)((HostActivity)ctx).refreshWindowChrome();
     }
 
     /** Standard sub-panel header: round back button, title, optional subtitle. Returns the subtitle view (may be null). */

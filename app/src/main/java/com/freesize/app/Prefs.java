@@ -8,7 +8,7 @@ final class Prefs {
     static final int VERSION = 13; // migration version: v1.4 deliberately does NOT migrate again
     static final int DEFAULT_PERCENT = 75;
     static final int DEFAULT_RATIO_W = 16, DEFAULT_RATIO_H = 9;
-    static final int OWN_FOCUS_DEFAULT = 1; // 0 auto, 1 on, 2 off
+    static final int OWN_FOCUS_DEFAULT = 2; // 0 auto, 1 on, 2 off
 
     static SharedPreferences get(Context c) {
         return c.getSharedPreferences("window", Context.MODE_PRIVATE);
@@ -26,7 +26,7 @@ final class Prefs {
         if (p.getInt("g.prefsVersion", 0) >= VERSION) return;
         SharedPreferences.Editor e = p.edit();
         for (String k : p.getAll().keySet()) if (isPerAppKey(k)) e.remove(k);
-        e.putInt("ownFocusMode", OWN_FOCUS_DEFAULT);
+        if (!p.contains("ownFocusMode")) e.putInt("ownFocusMode", OWN_FOCUS_DEFAULT);
         e.putInt("g.prefsVersion", VERSION);
         e.commit();
     }

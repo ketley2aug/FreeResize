@@ -24,7 +24,10 @@ public class HotspotTest {
         check(h.down(1900, 20, tr, 12) && h.move(1800, 20) == HotspotGesture.REPLAY, "movement cancels and replays");
         check(h.up() == HotspotGesture.NONE, "after cancel, rest of drag is normal");
 
-        check(h.down(1900, 20, tr, 12) && h.timer(), "long hold fires");
+        check(h.down(1900, 20, tr, 12), "start high-rate hold");
+        for (int i=0; i<240; i++)
+            check(h.move(1900+i%3,20)==HotspotGesture.NONE, "stationary pointer remains pending");
+        check(h.timer(), "long hold fires");
         check(h.move(1850, 40) == HotspotGesture.SWALLOW, "moves swallowed after firing");
         check(h.up() == HotspotGesture.SWALLOW && h.state == HotspotGesture.IDLE, "release swallowed, no click");
         check(!h.timer(), "timer without press does nothing (hover cannot fire)");

@@ -15,6 +15,7 @@ import android.widget.TextView;
 final class PositionPanel extends Overlay {
     private final HostActivity host;
     private final Pad pad;
+    private final LinearLayout actions;
     private final TextView name, note;
     private final Ui.SliderRow sx, sy;
 
@@ -22,7 +23,7 @@ final class PositionPanel extends Overlay {
         super(host, 500);
         this.host = host;
         Context c = host;
-        subHeader("Window position", "Moves the window inside the display. Saved for each app.", new View.OnClickListener() {
+        subHeader("Window Position", "Position the selected app. Drag windows in Edit layout.", new View.OnClickListener() {
             @Override public void onClick(View v) { host.backToPanel(); }
         });
 
@@ -60,9 +61,21 @@ final class PositionPanel extends Overlay {
         lp.topMargin = Ui.dp(c, 8);
         content.addView(sx, lp);
         content.addView(sy, Ui.fill());
+        actions=new LinearLayout(c);
+        content.addView(actions,Ui.fillGap(c));
     }
 
-    @Override protected void onShow() { refresh(); }
+    @Override protected void onShow() {
+        actions.removeAllViews();
+        View edit=Ui.button(ctx,host.editingLayout()?"Finish editing":"Edit layout",R.drawable.ic_position,false);
+        edit.setOnClickListener(v->host.toggleEdit());
+        actions.addView(edit,Ui.weight(ctx,1,3));
+        View maximize=Ui.button(ctx,host.isMaximized()?"Restore size":"Maximize",R.drawable.ic_scale,false);
+        maximize.setOnClickListener(v->host.toggleMaximize());
+        actions.addView(maximize,Ui.weight(ctx,1,3));
+        refresh();
+    }
+    @Override void hide(){super.hide();host.invalidateOutline();}
 
     void refresh() {
         sx.setValue(Math.round(host.posX() * 100));
@@ -71,6 +84,7 @@ final class PositionPanel extends Overlay {
     }
 
     private void sync(boolean fromSliderStop) {
+        if(fromSliderStop){refresh();return;}
         name.setText(host.positionName());
         note.setText(host.positionNote());
         pad.invalidate();

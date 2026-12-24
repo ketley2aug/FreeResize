@@ -24,6 +24,7 @@ import java.lang.reflect.Method;
  * hands over, starts the target app on it, and forwards touch/back input.
  */
 public class ResizeService extends IResizeService.Stub {
+    @Override public android.os.IBinder openSession() { return new ResizeService(context); }
     private static final String TAG = "FreeSize";
 
     // Some of these DisplayManager flags are hidden, so the values are spelled out.
@@ -73,6 +74,7 @@ public class ResizeService extends IResizeService.Stub {
 
     @Override
     public synchronized void resizeDisplay(int width, int height, int dpi) {
+        Diag.add("SVC resize id="+displayId+" "+width+"x"+height+" dpi="+dpi);
         if (display != null) display.resize(width, height, dpi);
     }
 
@@ -84,6 +86,7 @@ public class ResizeService extends IResizeService.Stub {
     @Override
     public synchronized void releaseDisplay() {
         if (display != null) {
+            Diag.add("SVC release id="+displayId);
             display.release();
             display = null;
             displayId = -1;
@@ -102,7 +105,9 @@ public class ResizeService extends IResizeService.Stub {
                 "-n", component);
         boolean failed = output.contains("Error:") || output.contains("SecurityException")
                 || output.contains("Exception occurred");
-        return failed ? output : null;
+        failed |= output.contains("Status: timeout") || output.contains("Error type");
+        Diag.add("SVC launch display="+displayId+" restart="+forceStop+" success="+!failed);
+        return failed ? "Android could not launch this app on the selected display." : null;
     }
 
     private static String run(String... command) {
@@ -114,7 +119,7 @@ public class ResizeService extends IResizeService.Stub {
                     new BufferedReader(new InputStreamReader(process.getInputStream()));
             String line;
             while ((line = reader.readLine()) != null) out.append(line).append('\n');
-            process.waitFor();
+            if(process.waitFor()!=0)out.append("Error: command failed");
         } catch (IOException e) {
             out.append("Error: ").append(e.getMessage());
         } catch (InterruptedException e) {

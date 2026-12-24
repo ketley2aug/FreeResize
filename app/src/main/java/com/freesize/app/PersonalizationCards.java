@@ -131,7 +131,7 @@ final class PersonalizationCards {
         box.addView(Ui.section(a, "Aspect ratio"));
         final int[][] rs = Ratios.BUILT_IN;
         String[] rl = new String[rs.length];
-        for (int i = 0; i < rs.length; i++) rl[i] = rs[i][0] == 0 ? "Screen" : rs[i][0] + ":" + rs[i][1];
+        for (int i = 0; i < rs.length; i++) rl[i] = rs[i][0] == 0 ? "Match Screen" : rs[i][0] + ":" + rs[i][1];
         final List<View> ratioChips = chips(a, box, rl, new Pick() {
             @Override public void pick(int i) { p(a).edit().putInt("g.def.rw", rs[i][0]).putInt("g.def.rh", rs[i][1]).apply(); sync.run(); }
         }, 7);
@@ -145,7 +145,7 @@ final class PersonalizationCards {
         }, 3);
 
         // scaling
-        box.addView(Ui.section(a, "Display scaling"));
+        box.addView(Ui.section(a, "App Content Scaling"));
         final List<View> scaleChips = chips(a, box, new String[]{"Automatic", "Original", "Custom"}, new Pick() {
             @Override public void pick(int i) { p(a).edit().putInt("g.def.dmode", i).apply(); sync.run(); }
         }, 3);
@@ -157,20 +157,20 @@ final class PersonalizationCards {
         box.addView(dv, Ui.fill());
 
         // input
-        box.addView(Ui.section(a, "Input profile"));
-        final List<View> profChips = chips(a, box, new String[]{"Native", "Smart Mouse", "Touch Compatibility"}, new Pick() {
+        box.addView(Ui.section(a, "Mouse Mode"));
+        final List<View> profChips = chips(a, box, new String[]{"Standard Mouse", "Smart Mouse", "Touch Mode"}, new Pick() {
             @Override public void pick(int i) { p(a).edit().putInt("g.def.profile", i).apply(); sync.run(); }
         }, 3);
         box.addView(Ui.section(a, "D-pad mode"));
-        final List<View> dpadChips = chips(a, box, new String[]{"Native", "Mouse scrolling", "Touch swipe", "Vertical only"}, new Pick() {
+        final List<View> dpadChips = chips(a, box, new String[]{"Standard D-pad", "D-pad Mouse Scrolling", "D-pad Touch Scrolling", "Vertical Scrolling Only"}, new Pick() {
             @Override public void pick(int i) { p(a).edit().putInt("g.def.dpad", i).apply(); sync.run(); }
-        }, 4);
+        }, 2);
 
         View restore = Ui.button(a, "Restore factory defaults", R.drawable.ic_restart, false);
         restore.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Ui.dialog(a, "Restore factory defaults?",
-                        "Default window settings return to 75% / 16:9 / Center / Automatic scaling / Touch Compatibility / Mouse scrolling. "
+                        "Default window settings return to 75% / 16:9 / Center / Automatic scaling / Touch Mode / D-pad Mouse Scrolling. "
                                 + "Apps you already configured are not changed.",
                         new String[]{"Restore", "Cancel"},
                         new Runnable[]{new Runnable() { @Override public void run() { Prefs.restoreFactoryDefaults(a); sync.run(); } }, null}, -1);

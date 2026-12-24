@@ -104,7 +104,7 @@ final class Ui {
         s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused}, shape(c, rDp, accFill, 0xFFFFFFFF, 2));
         s.addState(new int[]{android.R.attr.state_focused}, shape(c, rDp, FILL_HOVER, 0xFFFFFFFF, 2));
         s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_hovered}, shape(c, rDp, accFill | 0x10000000, acc, 1.5f));
-        s.addState(new int[]{android.R.attr.state_hovered}, shape(c, rDp, FILL_HOVER, 0x55FFFFFF, 1));
+        s.addState(new int[]{android.R.attr.state_hovered}, shape(c, rDp, danger ? accFill : FILL_HOVER, danger ? acc : 0x55FFFFFF, 1));
         s.addState(new int[]{android.R.attr.state_selected}, shape(c, rDp, accFill, acc, 1.5f));
         s.addState(new int[]{}, shape(c, rDp, idleFill, idleFill == 0 ? 0 : 0x1AFFFFFF, 1));
         s.setEnterFadeDuration(60);
@@ -188,12 +188,20 @@ final class Ui {
 
     /** Round icon-only button (close, back). */
     static View iconButton(Context c, int iconRes) {
+        return iconButton(c, iconRes, false);
+    }
+
+    static void changeIcon(View button, int res) {
+        ((ImageView)((LinearLayout)button).getChildAt(0)).setImageResource(res);
+    }
+
+    static View iconButton(Context c, int iconRes, boolean danger) {
         LinearLayout b = new LinearLayout(c);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(control(c, H_BUTTON / 2, false, FILL));
+        b.setBackground(control(c, H_BUTTON / 2, danger, FILL));
         b.setFocusable(true);
         b.setClickable(true);
-        b.addView(icon(c, iconRes, TEXT, ICON));
+        b.addView(icon(c, iconRes, TEXT, 20));
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(c, H_BUTTON), dp(c, H_BUTTON)));
         return b;
     }
@@ -492,6 +500,12 @@ final class Ui {
         }
     }
 
+    /** Host dialogs and overlays share the same inset-free anchor. */
+    static void showDialog(Activity a, Dialog d) {
+        if (a instanceof HostActivity) ((HostActivity)a).anchorDialog(d.getWindow());
+        d.show();
+    }
+
     /** Modal dialog in the same glass style, compact stacked capsule buttons. Actions may be null. */
     static void dialog(Activity a, String title, String message, final String[] labels,
                        final Runnable[] actions, int dangerIndex) {
@@ -526,7 +540,7 @@ final class Ui {
         d.setContentView(box);
         int w = Math.min(a.getResources().getDisplayMetrics().widthPixels - dp(a, 32), dp(a, 400));
         d.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
-        d.show();
+        showDialog(a, d);
         if (box.getChildCount() > 0) box.getChildAt(box.getChildCount() - 1).requestFocus();
     }
 
@@ -621,7 +635,7 @@ final class Ui {
         int w = Math.min(a.getResources().getDisplayMetrics().widthPixels - dp(a, 32), dp(a, 400));
         d.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        d.show();
+        showDialog(a, d);
         input.requestFocus();
     }
 

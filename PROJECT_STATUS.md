@@ -1,4 +1,8 @@
-# FreeSize project status - v1.5
+# FreeSize 2.1.0
+
+Owner accepted the 2.1 Polish and Visual development builds and authorized 2.1.0 completion on 24 December 2026. The [thermal investigation](https://github.com/ketley2aug/FreeResize/issues/10) remains an unresolved known limitation, not a verified fix. Official signed device upgrade and sustained thermal validation remain outstanding. See [validation](HARDWARE-VALIDATION.md) and [progress](PROGRESS.md).
+
+## Historical status • v1.5
 
 Package com.freesize.app, versionName 1.5, versionCode 6, same signing certificate as v1.4 (SHA-256 65639e5306e5...2c16c6).
 

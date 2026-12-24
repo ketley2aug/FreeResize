@@ -14,8 +14,10 @@ final class Shortcuts {
     static boolean remoteEnabled;
     static String kind = NONE, description = "", deviceName = "", descriptor = "";
     static int keyCode, scanCode, vendor, product, mouseMask;
-    static boolean hotspotOn;
-    static int corner = TOP_RIGHT, sizeDp = 48, holdMs = 800;
+    static final boolean DEFAULT_HOTSPOT = true;
+    static final int DEFAULT_CORNER = BOTTOM_LEFT;
+    static boolean hotspotOn = DEFAULT_HOTSPOT;
+    static int corner = DEFAULT_CORNER, sizeDp = 48, holdMs = 800;
 
     static void load(Context c) {
         SharedPreferences p = Prefs.get(c);
@@ -29,8 +31,8 @@ final class Shortcuts {
         vendor = p.getInt("g.sc.vendor", 0);
         product = p.getInt("g.sc.product", 0);
         mouseMask = p.getInt("g.sc.mask", 0);
-        hotspotOn = p.getBoolean("g.hs.on", false);
-        corner = p.getInt("g.hs.corner", TOP_RIGHT);
+        hotspotOn = p.getBoolean("g.hs.on", DEFAULT_HOTSPOT);
+        corner = p.getInt("g.hs.corner", DEFAULT_CORNER);
         sizeDp = p.getInt("g.hs.dp", 48);
         holdMs = p.getInt("g.hs.ms", 800);
     }
