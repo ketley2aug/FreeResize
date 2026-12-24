@@ -72,6 +72,7 @@ class Overlay {
         panel.animate().cancel();
         view.setVisibility(View.VISIBLE);
         view.setClickable(true);
+        refreshWindowChrome();
         panel.setAlpha(0f);
         panel.setScaleX(0.96f);
         panel.setScaleY(0.96f);
@@ -86,6 +87,7 @@ class Overlay {
         if (!showing) return;
         showing = false;
         view.setClickable(false); // input passes through immediately
+        refreshWindowChrome();
         panel.animate().cancel();
         panel.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(Ui.ANIM_OUT).withEndAction(new Runnable() {
             @Override public void run() { if (!showing) view.setVisibility(View.GONE); }
@@ -97,6 +99,11 @@ class Overlay {
         panel.animate().cancel();
         view.setClickable(false);
         view.setVisibility(View.GONE);
+        refreshWindowChrome();
+    }
+
+    private void refreshWindowChrome(){
+        if(ctx instanceof HostActivity)((HostActivity)ctx).refreshWindowChrome();
     }
 
     /** Standard sub-panel header: round back button, title, optional subtitle. Returns the subtitle view (may be null). */
