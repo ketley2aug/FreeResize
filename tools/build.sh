@@ -38,7 +38,21 @@ sed -e "s#<manifest #<manifest package=\"com.freesize.app\" android:versionCode=
     -e 's#<queries>#<uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />\n    <queries>#' \
     -e 's#${applicationId}#com.freesize.app#' $P/AndroidManifest.xml > $B/AndroidManifest.xml
 EXTRA=()
-if [ "${DEV_BUILD:-0}" = 1 ]; then
+if [ -n "${DEV_VARIANT:-}" ]; then
+    # Milestone APKs coexist with each other and the official package.
+    # Deliberate allowlist: no arbitrary package/label injection.
+    case "$DEV_VARIANT" in
+        a) PKG=com.freesize.dev.a; LABEL="FreeSize 2.1-A";;
+        b) PKG=com.freesize.dev.b; LABEL="FreeSize 2.1-B";;
+        c) PKG=com.freesize.dev.c; LABEL="FreeSize 2.1-C";;
+        d) PKG=com.freesize.dev.d; LABEL="FreeSize 2.1-D";;
+        integration) PKG=com.freesize.dev.integration; LABEL="FreeSize 2.1 Dev";;
+        *) echo "Unknown development variant" >&2; exit 2;;
+    esac
+    EXTRA=(--rename-manifest-package "$PKG")
+    sed "s/com.freesize.app.shizuku/$PKG.shizuku/;s|@string/app_name|$LABEL|" "$B/AndroidManifest.xml" > "$B/dev.xml"
+    mv "$B/dev.xml" "$B/AndroidManifest.xml"
+elif [ "${DEV_BUILD:-0}" = 1 ]; then
     EXTRA=(--rename-manifest-package com.freesize.workspace)
     sed 's/com.freesize.app.shizuku/com.freesize.workspace.shizuku/;s|@string/app_name|FreeSize Dev|' "$B/AndroidManifest.xml" > "$B/dev.xml"
     mv "$B/dev.xml" "$B/AndroidManifest.xml"
