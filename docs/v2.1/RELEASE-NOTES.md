@@ -11,7 +11,7 @@ FreeSize is a lightweight Android 13+ workspace for arranging up to three indepe
 - Existing searchable app library, favourites, recents, dynamic refresh and per-app settings retained.
 
 ## Known thermal limitation — please read
-Severe Android throttling was observed on a VITURE Pro Neckband with three media windows at 1920 × 2160. The test was stopped; the root cause is unresolved. **Avoid that workload.** Use fewer/lighter apps, stop use if hot or warned, allow cooling and keep Android thermal protections enabled. [Follow issue #10](https://github.com/ketley2aug/FreeResize/issues/10). No claim of sustained thermal safety.
+Severe Android throttling was observed on a VITURE Pro Neckband with three media windows at 1920 × 2160. The test was stopped; the root cause is unresolved. **Avoid that workload.** Use fewer/lighter apps, stop use if hot or warned, allow cooling and keep Android thermal protections enabled. [Follow issue #10](https://github.com/ketley2aug/FreeSize/issues/10). No claim of sustained thermal safety.
 
 ## Installation
 Install on Android 13+ with Shizuku. The original signed APK has application ID `com.freesize.app`, version code 8. It is intended to update v1.5 or v2.0 beta without uninstalling; back up important data first and stop if Android rejects the signature. Verify SHA256SUMS.txt. Close other FreeSize variants before starting; their data is separate. Do not install the disposable CI APK over the official app.

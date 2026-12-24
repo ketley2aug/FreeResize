@@ -3,9 +3,9 @@
 FreeSize lets you arrange up to three Android apps on a black, two-dimensional workspace in XR glasses. Each app runs on its own virtual display. FreeSize measures the usable viewport, accounts for system insets and follows display changes. Your canvas can extend beyond the visible screen in both directions.
 
 > [!WARNING]
-> **Unresolved thermal issue.** A VITURE Pro Neckband running three windows with media activity at 1920 × 2160 reported severe Android throttling and a skin sensor reading near 55 °C. Testing stopped early. Extended thermal validation has **not passed**. Avoid that workload. Stop use if the device becomes hot or reports a thermal warning. Let it cool and follow the manufacturer's guidance. Keep Android protections enabled. [Investigation #10](https://github.com/ketley2aug/FreeResize/issues/10)
+> **Unresolved thermal issue.** A VITURE Pro Neckband running three windows with media activity at 1920 × 2160 reported severe Android throttling and a skin sensor reading near 55 °C. Testing stopped early. Extended thermal validation has **not passed**. Avoid that workload. Stop use if the device becomes hot or reports a thermal warning. Let it cool and follow the manufacturer's guidance. Keep Android protections enabled. [Investigation #10](https://github.com/ketley2aug/FreeSize/issues/10)
 
-[FreeSize 2.1.0 APK and checksums](https://github.com/ketley2aug/FreeResize/releases/tag/v2.1.0) · [Previous v1.5](https://github.com/ketley2aug/FreeResize/releases/tag/v1.5) · [Known issues](KNOWN-ISSUES.md)
+[FreeSize 2.1.0 APK and checksums](https://github.com/ketley2aug/FreeSize/releases/tag/v2.1.0) · [Previous v1.5](https://github.com/ketley2aug/FreeSize/releases/tag/v1.5) · [Known issues](KNOWN-ISSUES.md)
 
 ![Clock and Calculator on the VITURE Pro Neckband](docs/v2/workspace.png)
 
@@ -54,6 +54,6 @@ The five physical modes were tested on development builds. The owner accepted th
 
 Shizuku supplies shell privileges for display management, launches and input injection. Grant access only to trusted builds. FreeSize does not request Internet permission. Hosted apps have their own permissions. Optional diagnostics can contain device and app identifiers and event metadata. Review exports before sharing.
 
-[Build and verification](BUILD.md) · [Architecture](ARCHITECTURE.md) · [Changes](CHANGELOG.md) · [Follow-up checks](https://github.com/ketley2aug/FreeResize/issues/11)
+[Build and verification](BUILD.md) · [Architecture](ARCHITECTURE.md) · [Changes](CHANGELOG.md) · [Follow-up checks](https://github.com/ketley2aug/FreeSize/issues/11)
 
 FreeSize is an independent community project. Original code is distributed under the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency terms.
