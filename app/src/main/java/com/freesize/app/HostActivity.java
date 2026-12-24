@@ -1641,10 +1641,18 @@ public class HostActivity extends BaseActivity {
 
     private boolean buffer(MotionEvent e) {
         if (hotBuf.size() >= 24) {
-            handler.removeCallbacks(hotTimer);
-            hotspot.reset();
-            replayHot(e);
-            return true;
+            // High-rate pointers can send hundreds of stationary moves before the
+            // hold timer. Keep DOWN and the newest sample without growing the queue.
+            int last = hotBuf.size() - 1;
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE &&
+                    hotBuf.get(last).getActionMasked() == MotionEvent.ACTION_MOVE) {
+                hotBuf.remove(last).recycle();
+            } else {
+                handler.removeCallbacks(hotTimer);
+                hotspot.reset();
+                replayHot(e);
+                return true;
+            }
         }
         hotBuf.add(MotionEvent.obtain(e));
         return true;
@@ -1870,7 +1878,10 @@ public class HostActivity extends BaseActivity {
     private void openAnchoredMenu(String source) {
         if (workspaceDock != null) workspaceDock.hide();
         stopPan();
-        cancelInput();
+        // A recognised corner press must continue swallowing events through UP.
+        if (hotspot.state == HotspotGesture.CONSUMED) {
+            if (router != null) router.cancelAll();
+        } else cancelInput();
         if (tips != null) tips.dismiss();
         Diag.add("MENU open via " + source);
         logGeometry("menu open");
