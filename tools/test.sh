@@ -12,3 +12,11 @@ javac -cp "$O" -d "$O" "$J/Workspace.java" "$R/tools/tests/WorkspaceTest.java"
 java -ea -cp "$O" com.freesize.app.WorkspaceTest
 javac -cp "$O" -d "$O" "$J/WindowPlacement.java" "$R/tools/tests/WindowPlacementTest.java"
 java -ea -cp "$O" com.freesize.app.WindowPlacementTest
+javac -cp "$O" -d "$O" "$J/WindowChromeGeometry.java" "$R/tools/tests/WindowChromeGeometryTest.java"
+java -ea -cp "$O" com.freesize.app.WindowChromeGeometryTest
+javac -cp "$O" -d "$O" "$J/DockPolicy.java" "$R/tools/tests/DockPolicyTest.java"
+java -ea -cp "$O" com.freesize.app.DockPolicyTest
+javac -cp "$O" -d "$O" "$J/NamedWorkspaces.java" "$R/tools/tests/NamedWorkspacesTest.java"
+java -ea -cp "$O" com.freesize.app.NamedWorkspacesTest
+javac -cp "$O" -d "$O" "$J/TipState.java" "$R/tools/tests/TipStateTest.java"
+java -ea -cp "$O" com.freesize.app.TipStateTest

@@ -6,12 +6,12 @@ import android.widget.LinearLayout;
 
 /** Per-app input settings. Behaviour of the profiles is unchanged since v1.2; this is only the interface. */
 final class InputMenu extends Overlay {
-    private static final String[] PROFILE = {"Native", "Smart Mouse", "Touch Compatibility"};
+    private static final String[] PROFILE = {"Standard Mouse", "Smart Mouse", "Touch Mode"};
     private static final String[] PROFILE_DESC = {
             "Passes your mouse and remote through exactly as they are.",
             "Click, drag to select, hold still for right-click, hold then move to scroll. Best for Chrome and web apps.",
             "Clicks become taps, drags become swipes. Best for phone-style and media apps."};
-    private static final String[] DPAD = {"Native navigation", "Mouse scrolling", "Touch swipe scrolling", "Vertical-only scrolling"};
+    private static final String[] DPAD = {"Standard D-pad", "D-pad Mouse Scrolling", "D-pad Touch Scrolling", "Vertical Scrolling Only"};
     private static final String[] DPAD_DESC = {
             "Arrows move focus and seek as the app intends.",
             "Arrows scroll like a mouse wheel.",
@@ -29,11 +29,11 @@ final class InputMenu extends Overlay {
         super(host, 560);
         this.host = host;
         Context c = host;
-        scope = subHeader("Input settings", "", new View.OnClickListener() {
+        scope = subHeader("App Controls", "", new View.OnClickListener() {
             @Override public void onClick(View v) { host.backToPanel(); }
         });
 
-        content.addView(Ui.section(c, "Input profile"));
+        content.addView(Ui.section(c, "Mouse Mode"));
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             profile[i] = Ui.option(c, PROFILE[i] + (i == InputConfig.TOUCH ? "  (default)" : ""), PROFILE_DESC[i]);
@@ -82,14 +82,14 @@ final class InputMenu extends Overlay {
             @Override public void onStop(int v) { }
         });
         content.addView(sens, Ui.fill());
-        hold = new Ui.SliderRow(c, "Long-press threshold", 250, 1000).unit(" ms");
+        hold = new Ui.SliderRow(c, "Hold duration", 250, 1000).unit(" ms");
         hold.listen(new Ui.Slider.Listener() {
             @Override public void onChange(int v, boolean user) { host.config().holdMs = v; host.inputChanged(); }
             @Override public void onStop(int v) { }
         });
         holdRow = hold;
         content.addView(hold, Ui.fill());
-        wheel = new Ui.Toggle(c, "Mouse wheel scrolls by touch", "Touch Compatibility only.");
+        wheel = new Ui.Toggle(c, "Mouse wheel scrolls by touch", "Touch Mode only.");
         wheel.setListener(new Ui.Toggle.OnChange() {
             @Override public void onChange(boolean on) { host.config().wheelToTouch = on; changed(); }
         });
@@ -97,7 +97,7 @@ final class InputMenu extends Overlay {
         wl.topMargin = Ui.dp(c, 4);
         content.addView(wheel, wl);
 
-        content.addView(Ui.section(c, "Diagnostics"));
+        content.addView(Ui.section(c, "Troubleshooting Logs"));
         log = new Ui.Toggle(c, "Record input log", "Off by default. No typed text is recorded.");
         log.setListener(new Ui.Toggle.OnChange() {
             @Override public void onChange(boolean on) {
@@ -110,7 +110,7 @@ final class InputMenu extends Overlay {
         capture.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); host.captureFocusDelayed(); }
         });
-        View reset = Ui.button(c, "Reset input settings", R.drawable.ic_restart, false);
+        View reset = Ui.button(c, "Reset controls", R.drawable.ic_restart, false);
         reset.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.resetInput(); changed(); }
         });

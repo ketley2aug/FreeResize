@@ -22,7 +22,7 @@ final class ScalingPanel extends Overlay {
         super(host, 500);
         this.host = host;
         Context c = host;
-        subHeader("Display scaling", "Changes how large the app's text and icons are. The window itself does not change.",
+        subHeader("App Content Scaling", "Changes how large the app's text and icons are. The window itself does not change.",
                 new View.OnClickListener() { @Override public void onClick(View v) { host.backToPanel(); } });
         String[][] t = {{"Automatic", "Text and icons shrink with the window (default)."},
                 {"Original", "Text and icons keep the normal display size."},

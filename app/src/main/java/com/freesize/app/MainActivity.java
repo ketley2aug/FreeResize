@@ -53,6 +53,8 @@ public class MainActivity extends BaseActivity {
     private final List<LibraryMerge.Entry> entries = new ArrayList<>();   // installed launcher apps (entry.tag = App)
     private final List<App> all = new ArrayList<>();
     private final List<App> shown = new ArrayList<>();
+    // Only the picker represents a live Host. Never mark the last-workspace history as running.
+    private final java.util.Set<String> openPackages = new java.util.HashSet<>();
 
     private FrameLayout root;
     private LinearLayout panel, banner, gridBox;
@@ -95,6 +97,12 @@ public class MainActivity extends BaseActivity {
         appliedAccent = Appearance.accentIndex;
         Prefs.migrate(this);
         Shortcuts.load(this);
+        if (getIntent().getBooleanExtra("pick", false)) {
+            for (String id : AppLists.parse(Prefs.safeString(Prefs.get(this), "ws.ids"))) {
+                ComponentName cn = ComponentName.unflattenFromString(id);
+                if (cn != null) openPackages.add(cn.getPackageName());
+            }
+        }
         getWindow().setNavigationBarColor(Ui.BG);
 
         root = new FrameLayout(this);
@@ -167,6 +175,16 @@ public class MainActivity extends BaseActivity {
         slp.leftMargin = Ui.dp(this, 8);
         top.addView(settings, slp);
         panel.addView(top, Ui.fill());
+        // The add-app picker remains unchanged; named workspaces belong to the main library.
+        if (!getIntent().getBooleanExtra("pick", false)) {
+            LinearLayout savedRow = new LinearLayout(this);
+            View saved = Ui.chip(this, "Saved Workspaces");
+            saved.setOnClickListener(v -> SavedWorkspacePanel.show(this, null, this::openSavedWorkspace));
+            savedRow.addView(saved);
+            LinearLayout.LayoutParams savedLp = Ui.fill();
+            savedLp.topMargin = Ui.dp(this, 6);
+            panel.addView(savedRow, savedLp);
+        }
 
         // ---- Shizuku problem banner (slim, only when there is a problem) ----
         banner = new LinearLayout(this);
@@ -367,6 +385,22 @@ public class MainActivity extends BaseActivity {
         }
     }
 
+    private void openSavedWorkspace(NamedWorkspaces.Snapshot snapshot) {
+        if (!ready()) {
+            Toast.makeText(this, "Connect Shizuku first", Toast.LENGTH_SHORT).show();
+            refreshStatus();
+            return;
+        }
+        String first = SavedWorkspacePanel.firstAvailable(this, snapshot);
+        if (first == null) {
+            Toast.makeText(this, "No saved apps are available to restore.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        startActivity(new Intent(this, HostActivity.class).putExtra(HostActivity.EXTRA_COMPONENT, first)
+                .putExtra(HostActivity.EXTRA_NAMED_WORKSPACE, NamedWorkspaces.serialize(
+                        Collections.singletonList(snapshot))));
+    }
+
     private void open(App app) {
         if (!ready()) {
             Toast.makeText(this, "Connect Shizuku first", Toast.LENGTH_SHORT).show();
@@ -452,7 +486,7 @@ public class MainActivity extends BaseActivity {
                 List<LibraryMerge.Entry> scanned = new ArrayList<>();
                 for (ResolveInfo info : pm.queryIntentActivities(intent, 0)) {
                     String pkg = info.activityInfo.packageName;
-                    if (pkg.equals(getPackageName())) continue;
+                    if (pkg.equals(getPackageName()) || AppLists.isFreeSizePackage(pkg)) continue;
                     String comp = new ComponentName(pkg, info.activityInfo.name).flattenToString();
                     Long t = times.get(pkg);
                     if (t == null) {
@@ -523,6 +557,7 @@ public class MainActivity extends BaseActivity {
         int gridW = panelW - 2 * Ui.dp(this, Ui.PAD_PANEL);
         int newCols = Math.max(1, (int) (gridW / (90 * d)));
         int headerH = Ui.dp(this, Ui.H_BUTTON) + Ui.dp(this, 2 * Ui.PAD_PANEL) + Ui.dp(this, 12);
+        if (!getIntent().getBooleanExtra("pick", false)) headerH += Ui.dp(this, 38);
         int gridH = Math.max(Ui.dp(this, 200), panelH - headerH);
         int newH = Math.max(Ui.dp(this, 84), Math.min(Ui.dp(this, 128), gridH / TARGET_ROWS));
         int newW = gridW / newCols;
@@ -574,7 +609,13 @@ public class MainActivity extends BaseActivity {
         icon.setImageBitmap(app.icon);
         item.addView(icon, new LinearLayout.LayoutParams(iconPx, iconPx));
         TextView label = Ui.text(this, Ui.T_SMALL, Ui.TEXT, false);
-        label.setText(app.label);
+        ComponentName cn = ComponentName.unflattenFromString(app.component);
+        boolean running = cn != null && openPackages.contains(cn.getPackageName());
+        label.setText(running ? "● " + app.label : app.label);
+        if (running) {
+            label.setTextColor(Ui.ACCENT);
+            item.setContentDescription(app.label + ", currently open. Select to switch to it.");
+        }
         label.setGravity(Gravity.CENTER_HORIZONTAL);
         label.setMaxLines(2);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);

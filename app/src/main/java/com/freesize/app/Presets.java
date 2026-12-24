@@ -22,7 +22,7 @@ final class Presets {
         }
 
         String summary() {
-            String ratio = rw == 0 ? "Standard Screen" : rw + ":" + rh;
+            String ratio = rw == 0 ? "Match Screen" : rw + ":" + rh;
             int pos = Position.presetOf(px, py);
             return pct + "% · " + ratio + " · " + (pos < 0 ? "Custom position" : Position.PRESET_NAMES[pos])
                     + " · " + (dmode == Density.CUSTOM ? "Scale " + dval + "%" : Density.modeName(dmode));

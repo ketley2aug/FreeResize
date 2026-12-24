@@ -24,6 +24,14 @@ final class AppLists {
         return b.toString();
     }
 
+    /** Excludes only our official app and known test variants, not unrelated app packages. */
+    static boolean isFreeSizePackage(String pkg) {
+        return "com.freesize.app".equals(pkg) || "com.freesize.workspace".equals(pkg)
+                || "com.freesize.dev.a".equals(pkg) || "com.freesize.dev.b".equals(pkg)
+                || "com.freesize.dev.c".equals(pkg) || "com.freesize.dev.d".equals(pkg)
+                || "com.freesize.dev.integration".equals(pkg);
+    }
+
     /** Adds or removes; returns true if the component is a favourite afterwards. Never duplicates. */
     static boolean toggleFavourite(List<String> favs, String c) {
         if (favs.remove(c)) return false;
