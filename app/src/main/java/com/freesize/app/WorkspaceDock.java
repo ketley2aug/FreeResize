@@ -40,8 +40,9 @@ final class WorkspaceDock {
         dock.setFillViewport(false);
         dock.setHorizontalScrollBarEnabled(false);
         dock.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        dock.setBackground(Ui.glass(stage.getContext(), Ui.R_PANEL));
-        dock.setPadding(dp(5), dp(5), dp(5), dp(5));
+        dock.setBackground(Ui.glass(stage.getContext(), ChromeMetrics.DOCK_ITEM/2f + ChromeMetrics.DOCK_PAD));
+        int pad=dp(ChromeMetrics.DOCK_PAD);
+        dock.setPadding(pad,pad,pad,pad);
         dock.setVisibility(View.GONE);
         // The dock has no transparent full-screen touch target.
         dock.setClickable(true);
@@ -51,15 +52,17 @@ final class WorkspaceDock {
         LinearLayout row = new LinearLayout(stage.getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
         dock.addView(row, new FrameLayout.LayoutParams(-2, -2));
-        add = button(row, R.drawable.ic_fs_grid, "App Library", actions::addApp);
-        button(row, R.drawable.ic_fs_panels, "Layout", actions::layout);
-        fit = button(row, R.drawable.ic_fs_frame, "Fit All Apps", actions::fit);
-        button(row, R.drawable.ic_fs_map, "Workspace Overview", actions::overview);
-        button(row, R.drawable.ic_fs_bookmark, "Saved Workspaces", actions::savedWorkspaces);
-        button(row, R.drawable.ic_fs_sliders, "Workspace Settings", actions::settings);
-        button(row, R.drawable.ic_fs_house, "Android Home", actions::home);
-        button(row, R.drawable.ic_fs_cog, "Global Settings", actions::globalSettings);
-        button(row, R.drawable.ic_fs_close_all, "Close All Apps", actions::closeAll);
+        add = button(row, R.drawable.ic_visual_grid, "App Library", actions::addApp);
+        button(row, R.drawable.ic_visual_panels, "Layout", actions::layout);
+        fit = button(row, R.drawable.ic_visual_frame, "Fit All Apps", actions::fit);
+        button(row, R.drawable.ic_visual_map, "Workspace Overview", actions::overview);
+        button(row, R.drawable.ic_visual_bookmark, "Saved Workspaces", actions::savedWorkspaces);
+        button(row, R.drawable.ic_visual_sliders, "Workspace Settings", actions::settings);
+        ChromeStyle.separator(row,dp(ChromeMetrics.DOCK_GAP));
+        button(row, R.drawable.ic_visual_house, "Android Home Screen", actions::home);
+        button(row, R.drawable.ic_visual_cog, "Global Settings", actions::globalSettings);
+        ChromeStyle.separator(row,dp(ChromeMetrics.DOCK_GAP));
+        button(row, R.drawable.ic_visual_close_all, "Close All Apps", actions::closeAll);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.setMargins(dp(8), 0, dp(8), dp(9));
         stage.addView(dock, lp);
@@ -68,11 +71,11 @@ final class WorkspaceDock {
     private int dp(float n) { return Ui.dp(stage.getContext(), n); }
 
     private View button(LinearLayout row, int icon, String meaning, Runnable action) {
-        View v = Ui.iconButton(stage.getContext(), icon, icon == R.drawable.ic_fs_close_all);
+        View v = ChromeStyle.button(stage.getContext(), icon, ChromeMetrics.DOCK_ITEM, icon == R.drawable.ic_visual_close_all);
         v.setContentDescription(meaning);
         v.setTooltipText(meaning);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(Ui.H_BUTTON), dp(Ui.H_BUTTON));
-        if (row.getChildCount() > 0) lp.leftMargin = dp(3);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ChromeMetrics.DOCK_ITEM), dp(ChromeMetrics.DOCK_ITEM));
+        if (row.getChildCount() > 0) lp.leftMargin = dp(ChromeMetrics.DOCK_GAP);
         row.addView(v, lp);
         v.setOnClickListener(clicked -> {
             actions.anchorDock();
@@ -88,7 +91,7 @@ final class WorkspaceDock {
     private void show() {
         if (visible()) return;
         String label = actions.fitted() ? "Actual Size" : "Fit All Apps";
-        Ui.changeIcon(fit, actions.fitted() ? R.drawable.ic_fs_outward : R.drawable.ic_fs_frame);
+        Ui.changeIcon(fit, actions.fitted() ? R.drawable.ic_visual_actual : R.drawable.ic_visual_frame);
         fit.setTooltipText(label);
         fit.setContentDescription(label);
         dock.scrollTo(0, 0);

@@ -47,6 +47,7 @@ if [ -n "${DEV_VARIANT:-}" ]; then
         c) PKG=com.freesize.dev.c; LABEL="FreeSize 2.1-C";;
         d) PKG=com.freesize.dev.d; LABEL="FreeSize 2.1-D";;
         polish) PKG=com.freesize.dev.polish; LABEL="FreeSize 2.1 Polish";;
+        visual) PKG=com.freesize.dev.visual; LABEL="FreeSize 2.1 Visual";;
         integration) PKG=com.freesize.dev.integration; LABEL="FreeSize 2.1 Dev";;
         *) echo "Unknown development variant" >&2; exit 2;;
     esac

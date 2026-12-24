@@ -6,14 +6,13 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
-import android.widget.TextView;
 
 /** Native, non-animated window controls. Hidden chrome has no touch or hover hit region. */
 final class WindowToolbar extends LinearLayout {
     static final int MOVE=0, BACK=1, REPLACE=2, RESTART=3, SETTINGS=4, MAXIMIZE=5, UNDO=6, CLOSE=7;
-    private static final int[] ICONS = {R.drawable.ic_fs_move, R.drawable.ic_fs_arrow_left,
-        R.drawable.ic_fs_replace, R.drawable.ic_fs_reload, R.drawable.ic_fs_sliders,
-        R.drawable.ic_fs_outward, R.drawable.ic_fs_undo, R.drawable.ic_fs_cross};
+    private static final int[] ICONS = {R.drawable.ic_visual_move, R.drawable.ic_visual_arrow_left,
+        R.drawable.ic_visual_replace, R.drawable.ic_visual_reload, R.drawable.ic_visual_sliders,
+        R.drawable.ic_visual_outward, R.drawable.ic_visual_undo, R.drawable.ic_visual_cross};
     private static final String[] LABELS = {"Move window", "Back", "Switch app", "Restart app",
         "Window settings", "Maximize", "Undo window move", "Close app"};
 
@@ -24,41 +23,45 @@ final class WindowToolbar extends LinearLayout {
     }
 
     private final View[] buttons = new View[LABELS.length];
-    private final TextView more;
+    private final View more;
+    private final View[] separators=new View[2];
     private final Listener listener;
-    private final int itemSize, outerPad;
+    private final int itemSize, outerPad, gap, separatorWidth;
     WindowChromeGeometry.Anchor anchor;
     private boolean restore, undo, compact;
 
     WindowToolbar(Context context, Listener listener) {
         super(context);
         this.listener=listener;
-        itemSize=Ui.dp(context,Ui.H_BUTTON);
-        outerPad=Ui.dp(context,3);
+        itemSize=Ui.dp(context,ChromeMetrics.WINDOW_ITEM);
+        outerPad=Ui.dp(context,ChromeMetrics.WINDOW_PAD);
+        gap=Ui.dp(context,ChromeMetrics.WINDOW_GAP);
+        separatorWidth=Math.max(1,Ui.dp(context,ChromeMetrics.SEPARATOR));
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER);
+        setBackground(Ui.glass(context,ChromeMetrics.WINDOW_ITEM/2f+ChromeMetrics.WINDOW_PAD));
         setPadding(outerPad,outerPad,outerPad,outerPad);
-        setBackground(Ui.glass(context, Ui.R_CARD));
         // Keep ordinary keyboard events routed to the hosted app; D-pad/touch may use the
         // existing fully focusable control panel (shortcut or long-press black area).
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         setVisibility(GONE);
         for(int i=0;i<buttons.length;i++) {
             final int action=i;
-            View v=Ui.iconButton(context,ICONS[i]);
+            if(i==BACK)separators[0]=ChromeStyle.separator(this,gap);
+            if(i==CLOSE)separators[1]=ChromeStyle.separator(this,gap);
+            View v=ChromeStyle.button(context,ICONS[i],ChromeMetrics.WINDOW_ITEM,i==CLOSE);
             v.setFocusable(false);
             v.setClickable(true);
             v.setContentDescription(LABELS[i]);
             v.setTooltipText(LABELS[i]);
             v.setOnClickListener(view->listener.action(action));
             if(action==MOVE)v.setOnTouchListener((view,event)->listener.move(event));
-            addView(v,new LinearLayout.LayoutParams(itemSize,itemSize));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(itemSize,itemSize);
+            if(i>0)lp.leftMargin=gap;
+            addView(v,lp);
             buttons[i]=v;
         }
-        more=Ui.text(context,20,Ui.TEXT,true);
-        more.setText("⋯");
-        more.setGravity(Gravity.CENTER);
-        more.setBackground(Ui.control(context,12,false,0));
+        more=ChromeStyle.button(context,R.drawable.ic_visual_more,ChromeMetrics.WINDOW_ITEM,false);
         more.setTooltipText("Window controls");
         more.setContentDescription("Window controls");
         more.setFocusable(false);
@@ -68,14 +71,14 @@ final class WindowToolbar extends LinearLayout {
         addView(more,new LinearLayout.LayoutParams(itemSize,itemSize));
     }
 
-    int normalWidth(){return itemSize*buttons.length+outerPad*2;}
+    int normalWidth(){return ChromeMetrics.width(buttons.length,separators.length,itemSize,outerPad,gap,separatorWidth);}
     int compactWidth(){return itemSize+outerPad*2;}
     int toolbarHeight(){return itemSize+outerPad*2;}
 
     void update(boolean maximized, boolean canUndo, boolean small) {
         if(restore!=maximized) {
             restore=maximized;
-            Ui.changeIcon(buttons[MAXIMIZE],restore?R.drawable.ic_fs_collapse:ICONS[MAXIMIZE]);
+            Ui.changeIcon(buttons[MAXIMIZE],restore?R.drawable.ic_visual_collapse:ICONS[MAXIMIZE]);
             String label=restore?"Restore window":"Maximize";
             buttons[MAXIMIZE].setContentDescription(label);
             buttons[MAXIMIZE].setTooltipText(label);
@@ -88,6 +91,7 @@ final class WindowToolbar extends LinearLayout {
         if(compact!=small) {
             compact=small;
             for(View b:buttons)b.setVisibility(compact?GONE:VISIBLE);
+            for(View s:separators)s.setVisibility(compact?GONE:VISIBLE);
             more.setVisibility(compact?VISIBLE:GONE);
         }
     }

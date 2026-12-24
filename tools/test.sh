@@ -22,3 +22,5 @@ javac -cp "$O" -d "$O" "$J/TipState.java" "$R/tools/tests/TipStateTest.java"
 java -ea -cp "$O" com.freesize.app.TipStateTest
 javac -cp "$O:$AJ" -d "$O" "$J/MenuAnchor.java" "$J/SessionClose.java" "$R/tools/tests/PolishTest.java"
 java -ea -cp "$O:$AJ" com.freesize.app.PolishTest
+javac -cp "$O" -d "$O" "$J/ChromeMetrics.java" "$R/tools/tests/ChromeMetricsTest.java"
+java -ea -cp "$O" com.freesize.app.ChromeMetricsTest

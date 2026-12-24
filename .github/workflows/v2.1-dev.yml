@@ -59,6 +59,7 @@ jobs:
             feature/v2.1-c) variant=c;;
             feature/v2.1-d) variant=d;;
             feature/v2.1-polish) variant=polish;;
+            feature/v2.1-visual) variant=visual;;
             develop/v2.1|integration/v2.1-*) variant=integration;;
             *) echo "Unexpected branch"; exit 1;;
           esac
@@ -79,6 +80,9 @@ jobs:
             echo "::warning::APK exceeded the 250 KiB development target; review size growth."
           fi
           test "$bytes" -le 307200
+          if [ "$DEV_VARIANT" = visual ]; then
+            test "$bytes" -lt 256000
+          fi
           mkdir -p ci-output
           cp "$apk" "ci-output/FreeSize-2.1-$DEV_VARIANT-TEST.apk"
           cp .work/build-inputs.txt .work/badging.txt .work/signature.txt .work/apk-size.txt ci-output/
