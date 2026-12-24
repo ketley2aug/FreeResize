@@ -166,8 +166,8 @@ final class ControlPanel extends Overlay {
         LinearLayout actions = new LinearLayout(c);
         actions.addView(button(c, "Back", R.drawable.ic_back, false, new Runnable() {
             @Override public void run() { hide(); host.sendBack(); } }), Ui.weight(c, 1f, 3));
-        actions.addView(button(c, "Home", R.drawable.ic_home, false, new Runnable() {
-            @Override public void run() { hide(); host.goHome(); } }), Ui.weight(c, 1f, 3));
+        actions.addView(button(c, "Workspace Dock", R.drawable.ic_position, false, new Runnable() {
+            @Override public void run() { host.openWorkspaceDock(); } }), Ui.weight(c, 1f, 3));
         actions.addView(button(c, "Restart", R.drawable.ic_restart, false, new Runnable() {
             @Override public void run() { hide(); host.restartApp(); } }), Ui.weight(c, 1f, 3));
         View closeApp = button(c, "Close App", R.drawable.ic_power, true, new Runnable() {

@@ -44,6 +44,7 @@ public class HostActivity extends BaseActivity {
     private FrameLayout stage;
     private SurfaceView surfaceView;
     private ControlPanel menu;
+    private WorkspaceDock workspaceDock;
     private ShortcutPanel shortcutPanel;
     private PositionPanel positionPanel;
     private CustomRatioPanel ratioPanel;
@@ -143,6 +144,20 @@ public class HostActivity extends BaseActivity {
         add(first);
         if(restoring){canvas.panX=x;canvas.panY=y;Diag.add("Restoring workspace");}
 
+        // Place below the existing full-screen menu overlays, above hosted app surfaces.
+        workspaceDock = new WorkspaceDock(stage, new WorkspaceDock.Actions() {
+            public void addApp() { library(); }
+            public void layout() { showLayoutChoices(); }
+            public void fit() { toggleFitAll(); }
+            public void overview() { showWorkspaceOverview(); }
+            public void cycle(int step) { cycleWorkspaceApp(step); }
+            public void settings() { cancelInput(); workspace(); }
+            public void globalSettings() { cancelInput(); startActivity(new Intent(HostActivity.this, SettingsActivity.class)); }
+            public void home() { cancelInput(); goHome(); }
+            public boolean fitted() { return fit; }
+            public int count() { return slots.size(); }
+            public boolean hoverEnabled() { return prefs.getBoolean("ws.dockHover",true); }
+        });
         menu = new ControlPanel(this);
         stage.addView(menu.view, new FrameLayout.LayoutParams(-1, -1));
         inputMenu = new InputMenu(this);
@@ -221,6 +236,7 @@ public class HostActivity extends BaseActivity {
         super.onWindowFocusChanged(hasFocus);
         Diag.add("HOST window focus=" + hasFocus);
         if (!hasFocus) {
+            if (workspaceDock != null) workspaceDock.hide();
             stopPan();
             cancelInput();
         }
@@ -653,7 +669,7 @@ public class HostActivity extends BaseActivity {
         e.putString("ws.selected",component);
         e.putString("ws.ids",AppLists.serialize(ids)).apply();
     }
-    @Override protected void onPause(){stopPan();save();super.onPause();}
+    @Override protected void onPause(){if(workspaceDock!=null)workspaceDock.hide();stopPan();save();super.onPause();}
     private android.widget.OverScroller coast;
     private android.view.VelocityTracker velocity;
     private final Runnable animate=new Runnable(){
@@ -791,6 +807,65 @@ public class HostActivity extends BaseActivity {
             dismissMenus();select(slots.get(i));snap();showMenu("selector");
         });
     }
+    // An explicit entry point for D-pad users and devices without mouse hover.
+    void openWorkspaceDock() {
+        dismissMenus();
+        cancelInput();
+        stopPan();
+        if (workspaceDock != null) workspaceDock.showForKeyboard();
+    }
+    private void cycleWorkspaceApp(int step) {
+        if (slots.size() < 2) return;
+        int index = DockPolicy.cycle(slots.size(), slots.indexOf(active), step);
+        if (index < 0) return;
+        stopPan();
+        select(slots.get(index));
+        snap();
+        save();
+    }
+    private void toggleFitAll() {
+        if (slots.isEmpty()) return;
+        stopPan();
+        cancelInput();
+        editing=false;maximized=null;fit=!fit;paint();
+    }
+    private Workspace.Box[] workspaceBoxes() {
+        Workspace.Box[] boxes = new Workspace.Box[slots.size()];
+        for (int i=0; i<boxes.length; ++i) boxes[i] = slots.get(i).box;
+        return boxes;
+    }
+    private void showLayoutChoices() {
+        if (slots.isEmpty()) return;
+        stopPan();
+        cancelInput();
+        WorkspacePreview.layouts(this, workspaceBoxes(), availableWidth(), availableHeight(),
+                gap(), Ui.dp(this,prefs.getInt("ws.margin",16)),
+                prefs.getBoolean("ws.center",true), mode,
+                Prefs.getPos(prefs,component,true), Prefs.getPos(prefs,component,false), m->{
+                    mode=m;editing=false;applySize();snap();
+                });
+    }
+    private void showWorkspaceOverview() {
+        if (slots.isEmpty() || canvas.width<=0 || canvas.height<=0) return;
+        stopPan();
+        cancelInput();
+        android.graphics.RectF viewport;
+        if (maximized != null) {
+            Workspace.Box b = maximized.box;
+            viewport = new android.graphics.RectF(b.x,b.y,b.x+b.w,b.y+b.h);
+        } else if (fit) {
+            viewport = new android.graphics.RectF(0,0,canvas.width,canvas.height);
+        } else {
+            viewport = new android.graphics.RectF(canvas.panX,canvas.panY,
+                    Math.min(canvas.width,canvas.panX+availableWidth()),
+                    Math.min(canvas.height,canvas.panY+availableHeight()));
+        }
+        WorkspacePreview.overview(this, WorkspacePreview.copy(workspaceBoxes()), canvas.width,
+                canvas.height, slots.indexOf(active), viewport, names(), i->{
+                    if(i>=0 && i<slots.size()) { select(slots.get(i)); snap(); save(); }
+                });
+    }
+    boolean workspaceLocked(){return prefs.getBoolean("ws.locked",false);}
     void workspace(){
         String[] options={"Layout · "+Workspace.MODES[mode], "Window borders",
             fit?"Actual size":"Fit all apps","Center selected app",
@@ -799,13 +874,13 @@ public class HostActivity extends BaseActivity {
             "Snap edges · "+prefs.getBoolean("ws.snap",true),"Auto-center · "+prefs.getBoolean("ws.center",true),
             "Restore on launch · "+prefs.getBoolean("ws.restore",false),
             "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false),
-            "Close all apps"};
+            "Close all apps",
+            workspaceLocked()?"Unlock window positions":"Lock window positions",
+            "Dock on hover · "+(prefs.getBoolean("ws.dockHover",true)?"On":"Off")};
         WorkspaceDialog.show(this,"Workspace",options,12,i->{
             dismissMenus();
             switch(i){
-                case 0:WorkspaceDialog.show(this,"Layout",Workspace.MODES,-1,m->{
-                    mode=m;editing=false;applySize();snap();
-                });return;
+                case 0:showLayoutChoices();return;
                 case 1:
                     String[] choices=WindowPlacement.BORDERS.clone();
                     choices[borderMode]="●  "+choices[borderMode];
@@ -815,7 +890,7 @@ public class HostActivity extends BaseActivity {
                         bars.invalidate();
                     });
                     return;
-                case 2:editing=false;maximized=null;fit=!fit;paint();return;
+                case 2:toggleFitAll();return;
                 case 3:snap();return;
                 case 4:case 5:
                     String key=i==4?"ws.gap":"ws.margin";
@@ -828,6 +903,16 @@ public class HostActivity extends BaseActivity {
                     Ui.dialog(this,"Close all apps?",null,new String[]{"Close all","Cancel"},
                         new Runnable[]{()->{cancelInput();for(Slot s:slots)s.dispose();slots.clear();save();finish();},null},0);
                     return;
+                case 13:
+                    boolean locked=!workspaceLocked();
+                    editing=false;
+                    prefs.edit().putBoolean("ws.locked",locked).apply();
+                    Toast.makeText(this,locked?"Window positions locked":"Window positions unlocked",Toast.LENGTH_SHORT).show();
+                    return;
+                case 14:
+                    prefs.edit().putBoolean("ws.dockHover",!prefs.getBoolean("ws.dockHover",true)).apply();
+                    workspace();
+                    return;
             }
             applySize();
             workspace();
@@ -837,6 +922,10 @@ public class HostActivity extends BaseActivity {
     boolean editingLayout(){return editing;}
     boolean isMaximized(){return maximized!=null;}
     void toggleEdit(){
+        if (workspaceLocked()) {
+            Toast.makeText(this,"Unlock window positions in Workspace settings first.",Toast.LENGTH_SHORT).show();
+            return;
+        }
         dismissMenus();
         editing=!editing;
         mode=4;
@@ -881,6 +970,7 @@ public class HostActivity extends BaseActivity {
     }
 
     void setPosition(float nx, float ny, boolean persist) {
+        if (workspaceLocked()) return;
         editing=fit=false;
         maximized=null;
         if(slots.size()>1 || mode==4){
@@ -934,6 +1024,10 @@ public class HostActivity extends BaseActivity {
     }
 
     void openPositionPanel() {
+        if (workspaceLocked()) {
+            Toast.makeText(this,"Unlock window positions in Workspace settings first.",Toast.LENGTH_SHORT).show();
+            return;
+        }
         cancelInput();
         menu.hide();
         if(slots.size()>1 || mode==4)readPosition();
@@ -1128,6 +1222,7 @@ public class HostActivity extends BaseActivity {
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if(ev.getActionMasked()==MotionEvent.ACTION_DOWN)stopPan();
         if (mouseShortcut(ev)) return true;
+        if (workspaceDock != null) workspaceDock.outsidePress(ev);
         return super.dispatchTouchEvent(ev);
     }
 
@@ -1135,6 +1230,7 @@ public class HostActivity extends BaseActivity {
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
         if(bars!=null && (ev.getX()>stage.getWidth()-24 || ev.getY()>stage.getHeight()-24))bars.reveal();
         if (mouseShortcut(ev)) return true;
+        if (workspaceDock != null) workspaceDock.observe(ev, anyMenu());
         return super.dispatchGenericMotionEvent(ev);
     }
 
@@ -1185,6 +1281,9 @@ public class HostActivity extends BaseActivity {
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return backKey(event);
         boolean menuOpen = anyMenu();
         int code=event.getKeyCode();
+        // Only an explicitly opened dock owns D-pad navigation; hover alone never changes app routing.
+        if (!menuOpen && workspaceDock != null && workspaceDock.ownsNavigation(code))
+            return super.dispatchKeyEvent(event);
         if(!menuOpen && slots.size()>1 && prefs.getBoolean("ws.cycle",false) &&
                 (code==KeyEvent.KEYCODE_DPAD_LEFT || code==KeyEvent.KEYCODE_DPAD_RIGHT)){
             if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0){
@@ -1215,7 +1314,9 @@ public class HostActivity extends BaseActivity {
         Diag.key("in ", e, -1, "back");
         lastBackKeyAt = SystemClock.uptimeMillis();
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            if (anyMenu()) backFromMenu(); else if(editing){editing=false;applySize();} else sendBack();
+            if (anyMenu()) backFromMenu();
+            else if(workspaceDock!=null && workspaceDock.keyboardOpen())workspaceDock.hide();
+            else if(editing){editing=false;applySize();} else sendBack();
         }
         return true; // repeats and release are consumed so Back never fires twice
     }
@@ -1264,6 +1365,7 @@ public class HostActivity extends BaseActivity {
     }
 
     void showMenu(String source) {
+        if (workspaceDock != null) workspaceDock.hide();
         stopPan();
         cancelInput();
         Diag.add("MENU open via " + source);
@@ -1432,11 +1534,14 @@ public class HostActivity extends BaseActivity {
     /** Android's Back callback (gesture / nav-bar Back). Key Backs are consumed before this. */
     private void handleBack() {
         if (SystemClock.uptimeMillis() - lastBackKeyAt < 400) return; // already handled as a key
-        if (anyMenu()) backFromMenu(); else if(editing){editing=false;applySize();} else sendBack();
+        if (anyMenu()) backFromMenu();
+        else if(workspaceDock!=null && workspaceDock.keyboardOpen())workspaceDock.hide();
+        else if(editing){editing=false;applySize();} else sendBack();
     }
 
     @Override
     protected void onDestroy() {
+        if(workspaceDock!=null)workspaceDock.hide();
         if(menu!=null)menu.cancelPending();
         if(scalingPanel!=null)scalingPanel.cancelPending();
         if(watch!=null)watch.stop();
