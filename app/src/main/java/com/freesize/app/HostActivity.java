@@ -37,6 +37,8 @@ import rikka.shizuku.Shizuku;
 /** Black stage with the target app drawn in a resizable window in the middle. */
 public class HostActivity extends BaseActivity {
     static final String EXTRA_COMPONENT = "component";
+    static final String EXTRA_NAMED_WORKSPACE = "namedWorkspace";
+    private NamedWorkspaces.Snapshot pendingNamedWorkspace;
     private static final String TAG = "FreeSize";
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -131,17 +133,27 @@ public class HostActivity extends BaseActivity {
         stage.setOnTouchListener(this::background);
         String first=component;
         int x=prefs.getInt("ws.x",0),y=prefs.getInt("ws.y",0);
-        if(getIntent().getBooleanExtra("restore",false) || state!=null){
-            for(String saved:AppLists.parse(Prefs.safeString(prefs,"ws.ids"))){
-                if(slots.size()==3)break;
-                ComponentName cn=ComponentName.unflattenFromString(saved);
-                try{if(cn!=null && getPackageManager().getActivityInfo(cn,0).exported)add(saved);}
-                catch(Exception e){Diag.err("restore",e);}
-            }
+        boolean namedRestored=false;
+        // Configuration recreation follows the normal last-workspace path, rather than
+        // reapplying an older named snapshot after the user has already made changes.
+        if(state==null){
+            java.util.List<NamedWorkspaces.Snapshot> saved=NamedWorkspaces.parse(
+                    getIntent().getStringExtra(EXTRA_NAMED_WORKSPACE));
+            if(!saved.isEmpty()) namedRestored=restoreNamedWorkspace(saved.get(0));
         }
-        boolean restoring=!slots.isEmpty();
-        add(first);
-        if(restoring){canvas.panX=x;canvas.panY=y;Diag.add("Restoring workspace");}
+        if(!namedRestored){
+            if(getIntent().getBooleanExtra("restore",false) || state!=null){
+                for(String saved:AppLists.parse(Prefs.safeString(prefs,"ws.ids"))){
+                    if(slots.size()==3)break;
+                    ComponentName cn=ComponentName.unflattenFromString(saved);
+                    try{if(cn!=null && getPackageManager().getActivityInfo(cn,0).exported)add(saved);}
+                    catch(Exception e){Diag.err("restore",e);}
+                }
+            }
+            boolean restoring=!slots.isEmpty();
+            add(first);
+            if(restoring){canvas.panX=x;canvas.panY=y;Diag.add("Restoring workspace");}
+        }
 
         menu = new ControlPanel(this);
         stage.addView(menu.view, new FrameLayout.LayoutParams(-1, -1));
@@ -506,7 +518,7 @@ public class HostActivity extends BaseActivity {
 
     private void add(String id){
         ComponentName cn=ComponentName.unflattenFromString(id);
-        if(cn==null || cn.getPackageName().equals(getPackageName()))return;
+        if(cn==null || cn.getPackageName().equals(getPackageName()) || AppLists.isFreeSizePackage(cn.getPackageName()))return;
         for(Slot s:slots)if(ComponentName.unflattenFromString(s.id).getPackageName().equals(cn.getPackageName())){
             select(s);snap();return;
         }
@@ -521,6 +533,92 @@ public class HostActivity extends BaseActivity {
         applySize();
         snap();
     }
+    /** Opens the named-workspace list from the existing menu or future dock. */
+    void openSavedWorkspaces(){
+        stopPan();
+        cancelInput();
+        dismissMenus();
+        SavedWorkspacePanel.show(this,this::captureNamedWorkspace,this::restoreNamedWorkspace);
+    }
+
+    private NamedWorkspaces.Snapshot captureNamedWorkspace(String name){
+        int w=availableWidth(),h=availableHeight();
+        if(slots.isEmpty() || w<=0 || h<=0)return null;
+        java.util.List<NamedWorkspaces.Window> windows=new java.util.ArrayList<>();
+        for(Slot slot:slots){
+            String id=slot.id;
+            int[] def=Prefs.defRatio(prefs);
+            int rw=slot==active?ratioW:Prefs.safeInt(prefs,id+"/w",def[0]);
+            int rh=slot==active?ratioH:Prefs.safeInt(prefs,id+"/h",def[1]);
+            if(!(rw==0 && rh==0) && Ratios.validate(rw,rh)!=null){rw=def[0];rh=def[1];}
+            int pct=slot==active?percent:Prefs.safeInt(prefs,id+"/percent",Prefs.defPercent(prefs));
+            float px=slots.size()==1 && mode!=4?posX:Prefs.getPos(prefs,id,true);
+            float py=slots.size()==1 && mode!=4?posY:Prefs.getPos(prefs,id,false);
+            windows.add(new NamedWorkspaces.Window(id,pct,rw,rh,px,py,
+                    NamedWorkspaces.offsetFraction(slot.box.x,w),NamedWorkspaces.offsetFraction(slot.box.y,h)));
+        }
+        return new NamedWorkspaces.Snapshot(name,component,mode,prefs.getInt("ws.gap",16),
+                prefs.getInt("ws.margin",16),NamedWorkspaces.panFraction(canvas.panX,canvas.width,w),
+                NamedWorkspaces.panFraction(canvas.panY,canvas.height,h),w/(float)h,
+                prefs.getBoolean("ws.center",true),fit,windows);
+    }
+
+    /** Reuses matching live sessions, releases removed apps, and applies all geometry together.
+     * The saved snapshot itself is never mutated, and missing apps remain listed for future use. */
+    private boolean restoreNamedWorkspace(NamedWorkspaces.Snapshot snapshot){
+        java.util.List<NamedWorkspaces.Window> available=new java.util.ArrayList<>();
+        for(NamedWorkspaces.Window window:snapshot.windows)
+            if(SavedWorkspacePanel.available(this,window.id))available.add(window);
+        if(available.isEmpty()){
+            Toast.makeText(this,"No saved apps are available to restore.",Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        stopPan();
+        cancelInput();
+        if(menu!=null){menu.cancelPending();dismissMenus();}
+        if(scalingPanel!=null)scalingPanel.cancelPending();
+        java.util.Map<String,Slot> keep=new java.util.HashMap<>();
+        for(Slot slot:slots){
+            boolean retained=false;
+            for(NamedWorkspaces.Window window:available)if(window.id.equals(slot.id)){retained=true;break;}
+            if(retained)keep.put(slot.id,slot);else slot.dispose();
+        }
+        slots.clear();
+        active=null;service=null;targetDisplay=-1;displayCreated=false;moving=null;
+        editing=false;fit=snapshot.fit;maximized=null;mode=snapshot.mode;
+
+        // Only workspace geometry is intentionally restored. Mouse settings, scaling,
+        // favourites, recents, global defaults and per-app named presets are not touched.
+        SharedPreferences.Editor e=prefs.edit().putInt("ws.gap",snapshot.gap).putInt("ws.margin",snapshot.margin)
+                .putBoolean("ws.center",snapshot.center);
+        for(NamedWorkspaces.Window window:available){
+            String k=window.id+"/";
+            Prefs.initializeApp(prefs,window.id);
+            e.putInt(k+"w",window.rw).putInt(k+"h",window.rh).putInt(k+"percent",window.pct)
+                    .putFloat(k+"px",window.px).putFloat(k+"py",window.py);
+        }
+        e.apply();
+        Slot selected=null;
+        for(NamedWorkspaces.Window window:available){
+            Slot slot=keep.get(window.id);
+            if(slot==null){
+                slot=new Slot(window.id);
+                stage.addView(slot.view,0,new FrameLayout.LayoutParams(1,1,Gravity.TOP|Gravity.LEFT));
+            }
+            slots.add(slot);
+            if(window.id.equals(snapshot.selected))selected=slot;
+        }
+        select(selected==null?slots.get(0):selected);
+        // Apply normalized coordinates only when measured stage bounds are available.
+        pendingNamedWorkspace=snapshot;
+        applySize();
+        if(menu!=null)menu.refresh();
+        if(available.size()<snapshot.windows.size())
+            Toast.makeText(this,"Restored available apps. "+(snapshot.windows.size()-available.size())+" unavailable.",Toast.LENGTH_LONG).show();
+        else Toast.makeText(this,"Workspace restored",Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private void close(Slot s){
         if(!slots.remove(s))return;
         if(menu!=null)menu.cancelPending();
@@ -602,11 +700,23 @@ public class HostActivity extends BaseActivity {
                 lp.width=size[0];lp.height=size[1];s.view.setLayoutParams(lp);
             }else if(changed)s.sync();
         }
+        NamedWorkspaces.Snapshot pending=pendingNamedWorkspace;
+        if(pending!=null && mode==4){
+            for(Slot slot:slots){
+                NamedWorkspaces.Window window=pending.window(slot.id);
+                if(window!=null){slot.box.x=window.xAt(w);slot.box.y=window.yAt(h);}
+            }
+        }
         canvas.layout(boxes,w,h,gap(),Ui.dp(this,prefs.getInt("ws.margin",16)),mode,prefs.getBoolean("ws.center",true));
         if(boxes.length==1 && mode!=4){
             int[] o=Position.origin(w,h,boxes[0].w,boxes[0].h,posX,posY);
             boxes[0].x=o[0];boxes[0].y=o[1];
             canvas.width=w;canvas.height=h;canvas.panX=canvas.panY=0;
+        }
+        if(pending!=null){
+            canvas.pan(NamedWorkspaces.restorePan(pending.panX,canvas.width,w),
+                    NamedWorkspaces.restorePan(pending.panY,canvas.height,h),w,h);
+            pendingNamedWorkspace=null;
         }
         Diag.add("LAYOUT mode="+mode+" viewport="+w+"x"+h+" canvas="+canvas.width+"x"+canvas.height);
         paint();
@@ -799,7 +909,7 @@ public class HostActivity extends BaseActivity {
             "Snap edges · "+prefs.getBoolean("ws.snap",true),"Auto-center · "+prefs.getBoolean("ws.center",true),
             "Restore on launch · "+prefs.getBoolean("ws.restore",false),
             "Inertia · "+prefs.getBoolean("ws.inertia",false),"D-pad switches apps · "+prefs.getBoolean("ws.cycle",false),
-            "Close all apps"};
+            "Close all apps", "Saved Workspaces"};
         WorkspaceDialog.show(this,"Workspace",options,12,i->{
             dismissMenus();
             switch(i){
@@ -828,6 +938,7 @@ public class HostActivity extends BaseActivity {
                     Ui.dialog(this,"Close all apps?",null,new String[]{"Close all","Cancel"},
                         new Runnable[]{()->{cancelInput();for(Slot s:slots)s.dispose();slots.clear();save();finish();},null},0);
                     return;
+                case 13:openSavedWorkspaces();return;
             }
             applySize();
             workspace();
