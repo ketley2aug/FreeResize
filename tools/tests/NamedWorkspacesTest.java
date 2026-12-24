@@ -79,6 +79,7 @@ public class NamedWorkspacesTest {
         assert NamedWorkspaces.parse(NamedWorkspaces.serialize(tooMany)).size()==NamedWorkspaces.MAX;
         assert AppLists.isFreeSizePackage("com.freesize.app");
         assert AppLists.isFreeSizePackage("com.freesize.dev.integration");
+        assert AppLists.isFreeSizePackage("com.freesize.dev.polish");
         assert AppLists.isFreeSizePackage("com.freesize.dev.d");
         assert !AppLists.isFreeSizePackage("com.freesize.other");
         System.out.println("Named workspace checks passed, "+count+" display/layout/slot combinations.");

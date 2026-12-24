@@ -21,7 +21,8 @@ public final class UpgradeCheck extends Instrumentation {
             if ("seed".equals(phase)) {
                 Prefs.migrate(context);
                 Prefs.initializeApp(p,id);
-                if (!p.edit().putInt(id+"/w",9).putInt(id+"/h",16).putInt(id+"/percent",67)
+                if (!p.edit().putInt("ownFocusMode",1).putBoolean("g.hs.on",false)
+                        .putInt("g.hs.corner",1).putInt("ws.mode",3).putInt(id+"/w",9).putInt(id+"/h",16).putInt(id+"/percent",67)
                         .putFloat(id+"/px",.23f).putFloat(id+"/py",.72f)
                         .putInt(id+"/dmode",2).putInt(id+"/dval",115)
                         .putInt(id+"/in.profile",1).putInt(id+"/in.dpad",3)
@@ -33,7 +34,9 @@ public final class UpgradeCheck extends Instrumentation {
             Prefs.initializeApp(p,id);
             InputConfig input=new InputConfig();
             input.load(p,id);
-            if(!before.equals(p.getAll()) || !"seeded".equals(p.getString("fixture",""))
+            if(p.getInt("ownFocusMode",-1)!=1 || p.getBoolean("g.hs.on",true)
+                    || p.getInt("g.hs.corner",-1)!=1 || p.getInt("ws.mode",-1)!=3
+                    || !before.equals(p.getAll()) || !"seeded".equals(p.getString("fixture",""))
                     || p.getInt(id+"/w",0)!=9 || p.getInt(id+"/h",0)!=16
                     || p.getInt(id+"/percent",0)!=67 || Prefs.getPos(p,id,true)!=.23f
                     || Prefs.getPos(p,id,false)!=.72f || Prefs.appDMode(p,id)!=2

@@ -2,6 +2,12 @@ package com.freesize.app;
 
 /** Logical pixels. No canvas-sized rendering allocation. */
 final class Workspace {
+    static final int AUTOMATIC = 0, FREEFORM = 4;
+
+    static boolean needsConfirmation(int mode, int count, boolean positionOnly) {
+        return mode != FREEFORM && (!positionOnly || count > 1);
+    }
+
     static final String[] MODES = {"Automatic", "Horizontal", "Vertical", "Mixed", "Freeform"};
     static final class Box {
         int x,y,w,h;
@@ -27,7 +33,7 @@ final class Workspace {
             Box[] trial=new Box[n];
             for(int i=0;i<n;i++) {
                 Box b=boxes[i], t=trial[i]=new Box(b.w,b.h);
-                if(mode==4){
+                if(mode==FREEFORM){
                     t.x=b.x;t.y=b.y;
                     for(int j=0;j<i;j++) if(t.near(trial[j],gap)){
                         t.x=trial[j].x+trial[j].w+gap;
@@ -39,7 +45,7 @@ final class Workspace {
                     else t.y=prev.y+prev.h+gap;
                 }
             }
-            if(k>=2 && mode!=4){
+            if(k>=2 && mode!=FREEFORM){
                 int a=(k-2)/2;
                 Box single=trial[a], b=trial[(a+1)%3], c=trial[(a+2)%3];
                 if(k%2==0){
@@ -53,20 +59,24 @@ final class Workspace {
                 l=Math.min(l,b.x);t=Math.min(t,b.y);
                 r=Math.max(r,b.x+b.w);d=Math.max(d,b.y+b.h);
             }
-            if(mode!=4 && k<2 && center){
+            if(mode!=FREEFORM && k<2 && center){
                 for(Box b:trial){
                     if(k==0)b.y=(d-b.h)/2;
                     else b.x=(r-b.w)/2;
                 }
             }
             // A freeform window may be intentionally offset within unused space.
-            if(mode==4){
+            if(mode==FREEFORM){
                 l=Math.min(l,margin);t=Math.min(t,margin);
                 center=false;
             }
             int cw=r-l+2*margin,ch=d-t+2*margin;
             double score=Math.max(1.,(double)cw/w)*Math.max(1.,(double)ch/h)
                     +0.001*Math.max((double)cw/w,(double)ch/h);
+            // Prefer the viewport's long axis when the overflow costs are comparable.
+            // Mixed layouts remain available when they substantially reduce panning.
+            if (mode == AUTOMATIC && w != h && k != (w > h ? 0 : 1))
+                score *= k < 2 ? 1.20 : 1.10;
             if(score<best){
                 best=score;width=Math.max(w,cw);height=Math.max(h,ch);
                 for(int i=0;i<n;i++){
@@ -74,7 +84,7 @@ final class Workspace {
                     boxes[i].y=trial[i].y-t+margin+(center?(height-ch)/2:0);
                 }
             }
-            if(mode==4)break;
+            if(mode==FREEFORM)break;
         }
         pan(panX,panY,w,h);
     }

@@ -15,19 +15,19 @@ final class WorkspaceDock {
         void fit();
         void overview();
         void savedWorkspaces();
-        void cycle(int step);
+        void closeAll();
+        void anchorDock();
         void settings();
         void globalSettings();
         void home();
         boolean fitted();
-        int count();
         boolean hoverEnabled();
     }
 
     private final FrameLayout stage;
     private final Actions actions;
     private final HorizontalScrollView dock;
-    private final View add, fit, prev, next;
+    private final View add, fit;
     private final int[] location = new int[2];
     private boolean keyboard, hideScheduled;
     private final Runnable autoHide = this::hide;
@@ -51,16 +51,15 @@ final class WorkspaceDock {
         LinearLayout row = new LinearLayout(stage.getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
         dock.addView(row, new FrameLayout.LayoutParams(-2, -2));
-        prev = button(row, "‹", "Previous app", () -> actions.cycle(-1));
-        next = button(row, "›", "Next app", () -> actions.cycle(1));
-        add = button(row, "Add app", null, actions::addApp);
-        button(row, "Layout", null, actions::layout);
-        fit = button(row, "Fit all apps", null, actions::fit);
-        button(row, "Overview", null, actions::overview);
-        button(row, "Saved Workspaces", null, actions::savedWorkspaces);
-        button(row, "Workspace", "Workspace settings", actions::settings);
-        button(row, "Android Home Screen", null, actions::home);
-        button(row, "Global Settings", null, actions::globalSettings);
+        add = button(row, R.drawable.ic_fs_grid, "App Library", actions::addApp);
+        button(row, R.drawable.ic_fs_panels, "Layout", actions::layout);
+        fit = button(row, R.drawable.ic_fs_frame, "Fit All Apps", actions::fit);
+        button(row, R.drawable.ic_fs_map, "Workspace Overview", actions::overview);
+        button(row, R.drawable.ic_fs_bookmark, "Saved Workspaces", actions::savedWorkspaces);
+        button(row, R.drawable.ic_fs_sliders, "Workspace Settings", actions::settings);
+        button(row, R.drawable.ic_fs_house, "Android Home", actions::home);
+        button(row, R.drawable.ic_fs_cog, "Global Settings", actions::globalSettings);
+        button(row, R.drawable.ic_fs_close_all, "Close All Apps", actions::closeAll);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.setMargins(dp(8), 0, dp(8), dp(9));
         stage.addView(dock, lp);
@@ -68,15 +67,15 @@ final class WorkspaceDock {
 
     private int dp(float n) { return Ui.dp(stage.getContext(), n); }
 
-    private View button(LinearLayout row, String label, String description, Runnable action) {
-        View v = Ui.button(stage.getContext(), label, 0, false);
-        String meaning = description == null ? label : description;
+    private View button(LinearLayout row, int icon, String meaning, Runnable action) {
+        View v = Ui.iconButton(stage.getContext(), icon, icon == R.drawable.ic_fs_close_all);
         v.setContentDescription(meaning);
         v.setTooltipText(meaning);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.rightMargin = dp(3);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(Ui.H_BUTTON), dp(Ui.H_BUTTON));
+        if (row.getChildCount() > 0) lp.leftMargin = dp(3);
         row.addView(v, lp);
         v.setOnClickListener(clicked -> {
+            actions.anchorDock();
             hide();
             action.run();
         });
@@ -88,17 +87,10 @@ final class WorkspaceDock {
 
     private void show() {
         if (visible()) return;
-        String label = actions.fitted() ? "Actual size" : "Fit all apps";
-        Ui.setLabel(fit, label);
+        String label = actions.fitted() ? "Actual Size" : "Fit All Apps";
+        Ui.changeIcon(fit, actions.fitted() ? R.drawable.ic_fs_outward : R.drawable.ic_fs_frame);
         fit.setTooltipText(label);
         fit.setContentDescription(label);
-        boolean many = actions.count() > 1;
-        prev.setEnabled(many);
-        prev.setFocusable(many);
-        next.setEnabled(many);
-        next.setFocusable(many);
-        prev.setAlpha(many ? 1f : .45f);
-        next.setAlpha(many ? 1f : .45f);
         dock.scrollTo(0, 0);
         dock.setVisibility(View.VISIBLE);
     }

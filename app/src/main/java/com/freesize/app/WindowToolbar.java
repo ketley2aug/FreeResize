@@ -11,8 +11,9 @@ import android.widget.TextView;
 /** Native, non-animated window controls. Hidden chrome has no touch or hover hit region. */
 final class WindowToolbar extends LinearLayout {
     static final int MOVE=0, BACK=1, REPLACE=2, RESTART=3, SETTINGS=4, MAXIMIZE=5, UNDO=6, CLOSE=7;
-    private static final int[] ICONS = {R.drawable.ic_position, R.drawable.ic_back, R.drawable.ic_presets,
-        R.drawable.ic_restart, R.drawable.ic_tune, R.drawable.ic_scale, 0, R.drawable.ic_close};
+    private static final int[] ICONS = {R.drawable.ic_fs_move, R.drawable.ic_fs_arrow_left,
+        R.drawable.ic_fs_replace, R.drawable.ic_fs_reload, R.drawable.ic_fs_sliders,
+        R.drawable.ic_fs_outward, R.drawable.ic_fs_undo, R.drawable.ic_fs_cross};
     private static final String[] LABELS = {"Move window", "Back", "Switch app", "Restart app",
         "Window settings", "Maximize", "Undo window move", "Close app"};
 
@@ -32,7 +33,7 @@ final class WindowToolbar extends LinearLayout {
     WindowToolbar(Context context, Listener listener) {
         super(context);
         this.listener=listener;
-        itemSize=Ui.dp(context,34);
+        itemSize=Ui.dp(context,Ui.H_BUTTON);
         outerPad=Ui.dp(context,3);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER);
@@ -44,12 +45,7 @@ final class WindowToolbar extends LinearLayout {
         setVisibility(GONE);
         for(int i=0;i<buttons.length;i++) {
             final int action=i;
-            View v;
-            if(ICONS[i]==0) {
-                TextView symbol=Ui.text(context,20,Ui.TEXT,true);
-                symbol.setText("↶"); symbol.setGravity(Gravity.CENTER);
-                symbol.setBackground(Ui.control(context,12,false,0)); v=symbol;
-            } else v=Ui.iconButton(context,ICONS[i]);
+            View v=Ui.iconButton(context,ICONS[i]);
             v.setFocusable(false);
             v.setClickable(true);
             v.setContentDescription(LABELS[i]);
@@ -79,6 +75,7 @@ final class WindowToolbar extends LinearLayout {
     void update(boolean maximized, boolean canUndo, boolean small) {
         if(restore!=maximized) {
             restore=maximized;
+            Ui.changeIcon(buttons[MAXIMIZE],restore?R.drawable.ic_fs_collapse:ICONS[MAXIMIZE]);
             String label=restore?"Restore window":"Maximize";
             buttons[MAXIMIZE].setContentDescription(label);
             buttons[MAXIMIZE].setTooltipText(label);

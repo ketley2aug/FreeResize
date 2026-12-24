@@ -58,6 +58,7 @@ jobs:
             feature/v2.1-b) variant=b;;
             feature/v2.1-c) variant=c;;
             feature/v2.1-d) variant=d;;
+            feature/v2.1-polish) variant=polish;;
             develop/v2.1|integration/v2.1-*) variant=integration;;
             *) echo "Unexpected branch"; exit 1;;
           esac

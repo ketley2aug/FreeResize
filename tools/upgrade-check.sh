@@ -51,7 +51,7 @@ run_probe(){
     grep -Fq "result=PASS $1" "$dir/$1.txt"
 }
 assemble_fixture stable 6
-assemble_fixture candidate 7
+assemble_fixture candidate 8
 adb install -t "$dir/stable.apk"
 trap 'adb uninstall com.freesize.upgradecheck' EXIT
 run_probe seed

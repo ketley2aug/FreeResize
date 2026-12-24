@@ -128,9 +128,9 @@ final class SavedWorkspacePanel {
         d.setContentView(box);
         int maxWidth = a.getWindowManager().getCurrentWindowMetrics().getBounds().width() - 2 * pad;
         int maxHeight = a.getWindowManager().getCurrentWindowMetrics().getBounds().height() - 2 * pad;
-        d.show();
         d.getWindow().setLayout(Math.min(maxWidth, Ui.dp(a, 520)),
                 list.isEmpty() ? -2 : Math.min(maxHeight, Ui.dp(a, 420)));
+        Ui.showDialog(a, d);
     }
 
     private static String label(Activity a, String id) {

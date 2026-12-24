@@ -45,6 +45,53 @@ public class HostActivity extends BaseActivity {
 
     private FrameLayout stage;
     private SurfaceView surfaceView;
+    final MenuAnchor menuAnchor = new MenuAnchor();
+
+    private void anchorWindow() {
+        if (active == null) return;
+        View v = active.view; // zero pivot, translated and scaled by paint()
+        menuAnchor.window(v.getTranslationX(), v.getTranslationY(),
+                active.box.w * v.getScaleX(), active.box.h * v.getScaleY(),
+                availableWidth(), availableHeight());
+    }
+
+    private void anchorPress(float x, float y) {
+        menuAnchor.point(x-stage.getPaddingLeft(), y-stage.getPaddingTop(),
+                availableWidth(), availableHeight());
+    }
+
+    void anchorDialog(android.view.Window window) {
+        int gap = Ui.dp(this, 14);
+        window.setGravity(Gravity.TOP | Gravity.LEFT);
+        int requestedWidth = window.getAttributes().width;
+        int requestedHeight = window.getAttributes().height;
+        View decor = window.getDecorView();
+        Runnable place = () -> {
+            int w = availableWidth(), h = availableHeight();
+            if (w <= 0 || h <= 0) return;
+            android.view.WindowManager.LayoutParams lp = window.getAttributes();
+            int width = Math.max(1, Math.min(requestedWidth, w - 2*gap));
+            int cap = Math.max(1, h - 2*gap);
+            int height = requestedHeight > 0 ? Math.min(requestedHeight, cap)
+                    : decor.getHeight() >= cap ? cap : requestedHeight;
+            int x = stage.getPaddingLeft() + menuAnchor.left(w, width, gap);
+            int y = stage.getPaddingTop() + menuAnchor.top(h, height > 0 ? height : decor.getHeight(), gap);
+            if (lp.x == x && lp.y == y && lp.width == width && lp.height == height) return;
+            lp.width = width;
+            lp.height = height;
+            lp.x = x;
+            lp.y = y;
+            window.setAttributes(lp);
+        };
+        place.run();
+        View.OnLayoutChangeListener relayout = (v,l,t,r,b,ol,ot,or,ob) -> place.run();
+        decor.addOnLayoutChangeListener(relayout);
+        decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View v) { stage.addOnLayoutChangeListener(relayout); }
+            public void onViewDetachedFromWindow(View v) { stage.removeOnLayoutChangeListener(relayout); }
+        });
+    }
+
     private ControlPanel menu;
     private WorkspaceDock workspaceDock;
     private Tips tips;
@@ -90,7 +137,7 @@ public class HostActivity extends BaseActivity {
             if (hotspot.timer()) {
                 Diag.add("HOT  recognised after " + Shortcuts.holdMs + " ms -> open panel");
                 recycleHot();
-                showMenu("corner hotspot");
+                openAnchoredMenu("corner hotspot");
             }
         }
     };
@@ -138,8 +185,8 @@ public class HostActivity extends BaseActivity {
         stage.setBackgroundColor(Color.BLACK);
         tips = new Tips(this, stage);
 
-        mode=prefs.getInt("ws.mode",0);
-        borderMode=prefs.getInt("ws.borders",WindowPlacement.POSITIONING);
+        mode=prefs.getInt("ws.mode",Workspace.AUTOMATIC);
+        borderMode=prefs.getInt("ws.borders",WindowPlacement.ALWAYS);
         bars=new Bars();
         stage.addView(bars,new FrameLayout.LayoutParams(-1,-1));
         stage.setMotionEventSplittingEnabled(false);
@@ -175,12 +222,14 @@ public class HostActivity extends BaseActivity {
             public void fit() { toggleFitAll(); }
             public void overview() { showWorkspaceOverview(); }
             public void savedWorkspaces() { openSavedWorkspaces(); }
-            public void cycle(int step) { cycleWorkspaceApp(step); }
+            public void closeAll() { confirmCloseAll(); }
+            public void anchorDock() {
+                menuAnchor.point(availableWidth()/2f, availableHeight(), availableWidth(), availableHeight());
+            }
             public void settings() { cancelInput(); workspace(); }
             public void globalSettings() { cancelInput(); startActivity(new Intent(HostActivity.this, SettingsActivity.class)); }
             public void home() { cancelInput(); goHome(); }
             public boolean fitted() { return fit; }
-            public int count() { return slots.size(); }
             public boolean hoverEnabled() { return prefs.getBoolean("ws.dockHover",true); }
         });
         menu = new ControlPanel(this);
@@ -606,8 +655,8 @@ public class HostActivity extends BaseActivity {
             int rh=slot==active?ratioH:Prefs.safeInt(prefs,id+"/h",def[1]);
             if(!(rw==0 && rh==0) && Ratios.validate(rw,rh)!=null){rw=def[0];rh=def[1];}
             int pct=slot==active?percent:Prefs.safeInt(prefs,id+"/percent",Prefs.defPercent(prefs));
-            float px=slots.size()==1 && mode!=4?posX:Prefs.getPos(prefs,id,true);
-            float py=slots.size()==1 && mode!=4?posY:Prefs.getPos(prefs,id,false);
+            float px=slots.size()==1 && mode!=Workspace.FREEFORM?posX:Prefs.getPos(prefs,id,true);
+            float py=slots.size()==1 && mode!=Workspace.FREEFORM?posY:Prefs.getPos(prefs,id,false);
             windows.add(new NamedWorkspaces.Window(id,pct,rw,rh,px,py,
                     NamedWorkspaces.offsetFraction(slot.box.x,w),NamedWorkspaces.offsetFraction(slot.box.y,h)));
         }
@@ -805,14 +854,14 @@ public class HostActivity extends BaseActivity {
             }else if(changed)s.sync();
         }
         NamedWorkspaces.Snapshot pending=pendingNamedWorkspace;
-        if(pending!=null && mode==4){
+        if(pending!=null && mode==Workspace.FREEFORM){
             for(Slot slot:slots){
                 NamedWorkspaces.Window window=pending.window(slot.id);
                 if(window!=null){slot.box.x=window.xAt(w);slot.box.y=window.yAt(h);}
             }
         }
         canvas.layout(boxes,w,h,gap(),Ui.dp(this,prefs.getInt("ws.margin",16)),mode,prefs.getBoolean("ws.center",true));
-        if(boxes.length==1 && mode!=4){
+        if(boxes.length==1 && mode!=Workspace.FREEFORM){
             int[] o=Position.origin(w,h,boxes[0].w,boxes[0].h,posX,posY);
             boxes[0].x=o[0];boxes[0].y=o[1];
             canvas.width=w;canvas.height=h;canvas.panX=canvas.panY=0;
@@ -951,7 +1000,7 @@ public class HostActivity extends BaseActivity {
         if(action==WindowToolbar.CLOSE){close(slot);return;}
         if(action==WindowToolbar.REPLACE){chooseReplacement(slot);return;}
         if(action==WindowToolbar.MAXIMIZE){toggleMaximize();return;}
-        if(action==WindowToolbar.MOVE){openPositionPanel();return;}
+        if(action==WindowToolbar.MOVE){anchorWindow();openPositionPanel();return;}
         if(action==WindowToolbar.UNDO){undoMove(slot);return;}
         if(action==WindowToolbar.SETTINGS)showMenu("window toolbar");
     }
@@ -1040,20 +1089,29 @@ public class HostActivity extends BaseActivity {
             GeometrySnapshot before=dragBefore;
             chromeDrag=null;dragBefore=null;moving=null;
             if(!chromeMoved){toolbarAction(slot,WindowToolbar.MOVE);return true;}
-            Workspace.Box[] boxes=new Workspace.Box[slots.size()];
-            for(int i=0;i<boxes.length;i++)boxes[i]=slots.get(i).box;
-            Workspace.Box b=slot.box;
-            WindowPlacement.place(b,boxes,b.x,b.y,gap(),Ui.dp(this,prefs.getInt("ws.margin",16)));
-            mode=4;
-            applySize();
-            if(b.x+b.w<=canvas.panX || b.x>=canvas.panX+availableWidth()
-                    || b.y+b.h<=canvas.panY || b.y>=canvas.panY+availableHeight())snap();
-            undoSlot=slot;undoBefore=before;undoAfter=new GeometrySnapshot();
-            refreshWindowChrome();
-            scheduleChromeHide();
+            int x = slot.box.x, y = slot.box.y;
+            if (mode != Workspace.FREEFORM) {
+                before.restore();
+                paint();
+                anchorWindow();
+                confirmMovement(false, () -> commitDrag(slot, before, x, y));
+            } else commitDrag(slot, before, x, y);
             return true;
         }
         return true;
+    }
+
+    private void commitDrag(Slot slot, GeometrySnapshot before, int x, int y) {
+        Workspace.Box[] boxes=new Workspace.Box[slots.size()];
+        for(int i=0;i<boxes.length;i++)boxes[i]=slots.get(i).box;
+        Workspace.Box b=slot.box;
+        WindowPlacement.place(b,boxes,x,y,gap(),Ui.dp(this,prefs.getInt("ws.margin",16)));
+        applySize();
+        if(b.x+b.w<=canvas.panX || b.x>=canvas.panX+availableWidth()
+                || b.y+b.h<=canvas.panY || b.y>=canvas.panY+availableHeight())snap();
+        undoSlot=slot;undoBefore=before;undoAfter=new GeometrySnapshot();
+        refreshWindowChrome();
+        scheduleChromeHide();
     }
 
     private void snap(){
@@ -1072,7 +1130,7 @@ public class HostActivity extends BaseActivity {
         java.util.List<String> ids=new java.util.ArrayList<>();
         for(Slot s:slots){
             ids.add(s.id);
-            if(mode==4)e.putInt(s.id+"/canvasX",s.box.x).putInt(s.id+"/canvasY",s.box.y);
+            if(mode==Workspace.FREEFORM)e.putInt(s.id+"/canvasX",s.box.x).putInt(s.id+"/canvasY",s.box.y);
         }
         e.putString("ws.selected",component);
         e.putString("ws.ids",AppLists.serialize(ids)).apply();
@@ -1100,7 +1158,7 @@ public class HostActivity extends BaseActivity {
     private float downX,downY;
     private int startX,startY;
     private boolean dragged,held;
-    private final Runnable hold=()->{held=true;showMenu("black-area long press");};
+    private final Runnable hold=()->{held=true;anchorPress(downX,downY);openAnchoredMenu("black-area long press");};
     private boolean background(View v,MotionEvent e){
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
@@ -1277,6 +1335,14 @@ public class HostActivity extends BaseActivity {
                 });
     }
     boolean workspaceLocked(){return prefs.getBoolean("ws.locked",false);}
+    private void confirmCloseAll() {
+        Ui.dialog(this, "Close all apps?", null, new String[]{"Close all", "Cancel"},
+                SessionClose.choices(slots, this::cancelInput, Slot::dispose, () -> {
+                    save();
+                    finish();
+                }), 0);
+    }
+
     void workspace(){
         String[] options={"Layout · "+Workspace.MODES[mode], "Window borders",
             fit?"Actual size":"Fit all apps","Center selected app",
@@ -1312,8 +1378,7 @@ public class HostActivity extends BaseActivity {
                     String flag=new String[]{"ws.snap","ws.center","ws.restore","ws.inertia","ws.cycle"}[i-7];
                     prefs.edit().putBoolean(flag,!prefs.getBoolean(flag,i<=8)).apply();break;
                 case 12:
-                    Ui.dialog(this,"Close all apps?",null,new String[]{"Close all","Cancel"},
-                        new Runnable[]{()->{cancelInput();for(Slot s:slots)s.dispose();slots.clear();save();finish();},null},0);
+                    confirmCloseAll();
                     return;
                 case 13:
                     boolean locked=!workspaceLocked();
@@ -1334,14 +1399,26 @@ public class HostActivity extends BaseActivity {
 
     boolean editingLayout(){return editing;}
     boolean isMaximized(){return maximized!=null;}
+    private boolean confirmMovement(boolean positionOnly, Runnable move) {
+        if (!Workspace.needsConfirmation(mode, slots.size(), positionOnly)) return false;
+        GeometrySnapshot before = new GeometrySnapshot();
+        Ui.dialog(this, "Switch to Freeform?", "Moving windows manually replaces the current arrangement.",
+                new String[]{"Switch to Freeform", "Cancel"}, new Runnable[]{() -> {
+                    if (isFinishing() || !before.sameOrder() || before.layout != mode || workspaceLocked()) return;
+                    mode = Workspace.FREEFORM;
+                    move.run();
+                }, null}, -1);
+        return true;
+    }
+
     void toggleEdit(){
         if (workspaceLocked()) {
             Toast.makeText(this,"Unlock window positions in Workspace settings first.",Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!editing && confirmMovement(false, this::toggleEdit)) return;
         dismissMenus();
         editing=!editing;
-        mode=4;
         fit=false;
         maximized=null;
         if(editing)Toast.makeText(this,"Drag windows. Tap black to finish.",Toast.LENGTH_LONG).show();
@@ -1384,16 +1461,21 @@ public class HostActivity extends BaseActivity {
 
     void setPosition(float nx, float ny, boolean persist) {
         if (workspaceLocked()) return;
+        // Defer confirmation until slider release, so a drag opens just one dialog.
+        if (!persist && Workspace.needsConfirmation(mode, slots.size(), true)) return;
+        if (confirmMovement(true, () -> {
+            setPosition(nx, ny, true);
+            positionPanel.refresh();
+        })) return;
         editing=fit=false;
         maximized=null;
-        if(slots.size()>1 || mode==4){
+        if(slots.size()>1 || mode==Workspace.FREEFORM){
             Workspace.Box b=active.box;
             int[] origin=Position.origin(availableWidth(),availableHeight(),b.w,b.h,nx,ny);
             Workspace.Box[] boxes=new Workspace.Box[slots.size()];
             for(int i=0;i<boxes.length;i++)boxes[i]=slots.get(i).box;
             WindowPlacement.place(b,boxes,origin[0]+canvas.panX,origin[1]+canvas.panY,
                     gap(),Ui.dp(this,prefs.getInt("ws.margin",16)));
-            mode=4;
             applySize();
             if(persist && (b.x+b.w<=canvas.panX || b.x>=canvas.panX+availableWidth()
                     || b.y+b.h<=canvas.panY || b.y>=canvas.panY+availableHeight()))snap();
@@ -1419,7 +1501,7 @@ public class HostActivity extends BaseActivity {
     }
 
     String positionNote() {
-        if(slots.size()>1 || mode==4)return "Adjustments use Freeform and keep other windows clear.";
+        if(slots.size()>1 || mode==Workspace.FREEFORM)return "Adjustments use Freeform and keep other windows clear.";
         int aw = availableWidth(), ah = availableHeight();
         int[] s = windowSize(percent);
         boolean fx = aw - s[0] <= 0, fy = ah - s[1] <= 0;
@@ -1443,7 +1525,7 @@ public class HostActivity extends BaseActivity {
         }
         cancelInput();
         menu.hide();
-        if(slots.size()>1 || mode==4)readPosition();
+        if(slots.size()>1 || mode==Workspace.FREEFORM)readPosition();
         positionPanel.show();
         bars.invalidate();
     }
@@ -1518,6 +1600,7 @@ public class HostActivity extends BaseActivity {
             boolean primary = b == 0 || ((b & MotionEvent.BUTTON_PRIMARY) != 0
                     && (b & (MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY)) == 0);
             if (!primary || !hotspot.down(sx, sy, hotspotRect(), 12 * density())) return false;
+            anchorPress(sx, sy);
             hotBuf.add(MotionEvent.obtain(e));
             handler.postDelayed(hotTimer, Shortcuts.holdMs);
             Diag.add("HOT  press inside corner, watching");
@@ -1780,6 +1863,11 @@ public class HostActivity extends BaseActivity {
     }
 
     void showMenu(String source) {
+        anchorWindow();
+        openAnchoredMenu(source);
+    }
+
+    private void openAnchoredMenu(String source) {
         if (workspaceDock != null) workspaceDock.hide();
         stopPan();
         cancelInput();

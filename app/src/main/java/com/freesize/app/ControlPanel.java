@@ -64,11 +64,12 @@ final class ControlPanel extends Overlay {
         titles.addView(name);
         titles.addView(subtitle);
         row.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
-        View close = Ui.iconButton(c, R.drawable.ic_close);
+        View close = Ui.iconButton(c, R.drawable.ic_fs_cross);
         close.setContentDescription("Close panel");
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); }
         });
+        ((LinearLayout.LayoutParams)close.getLayoutParams()).leftMargin = Ui.dp(c, Ui.GAP);
         row.addView(close);
         header.addView(row, Ui.fill());
 
@@ -92,42 +93,40 @@ final class ControlPanel extends Overlay {
         ratioChoice=Ui.button(c,"Aspect ratio ▾",0,false);
         ratioChoice.setContentDescription("Aspect ratio");
         ratioChoice.setOnClickListener(v->chooseRatio());
-        content.addView(ratioChoice,Ui.fillGap(c));
+        LinearLayout.LayoutParams ratioRow = Ui.fillGap(c);
+        ratioRow.leftMargin = ratioRow.rightMargin = Ui.dp(c, Ui.GAP/2);
+        content.addView(ratioChoice, ratioRow);
 
         // ---- position / input / shortcuts ----
         LinearLayout settings = new LinearLayout(c);
-        settings.addView(button(c, "Window Position", R.drawable.ic_position, false, new Runnable() {
-            @Override public void run() { host.openPositionPanel(); } }), Ui.weight(c, 1f, 3));
-        settings.addView(button(c, "App Controls", R.drawable.ic_tune, false, new Runnable() {
-            @Override public void run() { host.openInputMenu(); } }), Ui.weight(c, 1f, 3));
+        settings.addView(button(c, "Window Position", R.drawable.ic_fs_move, false, new Runnable() {
+            @Override public void run() { host.openPositionPanel(); } }), Ui.weight(c, 1f, Ui.GAP/2));
+        settings.addView(button(c, "App Controls", R.drawable.ic_fs_sliders, false, new Runnable() {
+            @Override public void run() { host.openInputMenu(); } }), Ui.weight(c, 1f, Ui.GAP/2));
         settings.addView(button(c, "Menu shortcuts", R.drawable.ic_remote, false, new Runnable() {
-            @Override public void run() { host.openShortcutPanel(); } }), Ui.weight(c, 1f, 3));
-        LinearLayout.LayoutParams slp = Ui.fill();
-        slp.topMargin = Ui.dp(c, 8);
-        content.addView(settings, slp);
+            @Override public void run() { host.openShortcutPanel(); } }), Ui.weight(c, 1f, Ui.GAP/2));
+        content.addView(settings, Ui.fillGap(c));
 
         // ---- scaling / presets ----
         LinearLayout more = new LinearLayout(c);
-        more.addView(button(c, "App Content Scaling", R.drawable.ic_scale, false, new Runnable() {
-            @Override public void run() { host.openScalingPanel(); } }), Ui.weight(c, 1f, 3));
-        more.addView(button(c, "Window presets", R.drawable.ic_presets, false, new Runnable() {
-            @Override public void run() { host.openPresetPanel(); } }), Ui.weight(c, 1f, 3));
-        LinearLayout.LayoutParams mlp = Ui.fill();
-        mlp.topMargin = Ui.dp(c, 6);
-        more.addView(button(c,"Workspace",R.drawable.ic_position,false,host::workspace),Ui.weight(c,1f,3));
-        content.addView(more, mlp);
+        more.addView(button(c, "Content Scaling", R.drawable.ic_scale, false, new Runnable() {
+            @Override public void run() { host.openScalingPanel(); } }), Ui.weight(c, 1f, Ui.GAP/2));
+        more.addView(button(c, "Window presets", R.drawable.ic_fs_bookmark, false, new Runnable() {
+            @Override public void run() { host.openPresetPanel(); } }), Ui.weight(c, 1f, Ui.GAP/2));
+        more.addView(button(c,"Workspace",R.drawable.ic_fs_map,false,host::workspace),Ui.weight(c, 1f, Ui.GAP/2));
+        content.addView(more, Ui.fillGap(c));
         name.setOnClickListener(v->host.choose());
         appIcon.setOnClickListener(v->host.choose());
-        View add=Ui.button(c,"Add app",R.drawable.ic_presets,false);
+        View add=Ui.button(c,"Add app",R.drawable.ic_fs_grid,false);
         add.setOnClickListener(v->host.library());
         row.addView(add,row.getChildCount()-1);
 
         // Backup controls for remote/touch; frequent actions live in the window toolbar or dock.
         LinearLayout actions=new LinearLayout(c);
-        actions.addView(button(c,"App actions",0,false,this::showAppActions),Ui.weight(c,1f,3));
-        actions.addView(button(c,"Workspace Dock",R.drawable.ic_position,false,host::openWorkspaceDock),Ui.weight(c,1f,3));
-        actions.addView(button(c,"Window toolbar",R.drawable.ic_tune,false,host::chooseToolbarMode),Ui.weight(c,1f,3));
-        content.addView(actions,Ui.fillGap(c));
+        actions.addView(button(c,"App actions",0,false,this::showAppActions),Ui.weight(c, 1f, Ui.GAP/2));
+        actions.addView(button(c,"Workspace Dock",R.drawable.ic_fs_panels,false,host::openWorkspaceDock),Ui.weight(c, 1f, Ui.GAP/2));
+        actions.addView(button(c,"Window toolbar",R.drawable.ic_fs_sliders,false,host::chooseToolbarMode),Ui.weight(c, 1f, Ui.GAP/2));
+        content.addView(actions, Ui.fill());
     }
 
     private void showAppActions(){

@@ -88,7 +88,7 @@ final class WorkspacePreview extends View {
             Workspace.Box[] trial = copy(boxes);
             Workspace canvas = new Workspace();
             canvas.layout(trial, Math.max(1, w), Math.max(1, h), gap, margin, mode, center);
-            if (trial.length == 1 && mode != 4) {
+            if (trial.length == 1 && mode != Workspace.FREEFORM) {
                 int[] pos = Position.origin(Math.max(1, w), Math.max(1, h), trial[0].w, trial[0].h, singleX, singleY);
                 trial[0].x = pos[0]; trial[0].y = pos[1];
                 canvas.width = Math.max(1, w); canvas.height = Math.max(1, h);
@@ -147,8 +147,8 @@ final class WorkspacePreview extends View {
 
     private static void show(Activity a, Dialog d, LinearLayout root, int maxDp) {
         d.setContentView(root);
-        d.show();
         int width = a.getWindowManager().getCurrentWindowMetrics().getBounds().width();
         d.getWindow().setLayout(Math.min(Ui.dp(a, maxDp), Math.max(1, width - Ui.dp(a, 24))), -2);
+        Ui.showDialog(a, d);
     }
 }

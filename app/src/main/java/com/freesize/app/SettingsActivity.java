@@ -19,7 +19,7 @@ public class SettingsActivity extends BaseActivity {
     private static final String[] FOCUS = {"Automatic", "Keep focus on FreeSize", "Let Android manage focus"};
     private static final String[] FOCUS_DESC = {
             "Use the compatibility focus setting on Android 14 and later.",
-            "Keeps physical Home working while an app is open. Recommended for the VITURE Neckband.",
+            "Try this if the physical Home button stops working while an app is open.",
             "Do not change Android’s usual focus handling."};
 
     private static int savedScroll;

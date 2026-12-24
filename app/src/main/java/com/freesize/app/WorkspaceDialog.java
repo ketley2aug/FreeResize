@@ -38,6 +38,6 @@ final class WorkspaceDialog {
         }
         d.setContentView(box);
         d.getWindow().setLayout(Math.min(width,Ui.dp(a,cols==1?360:560)),-2);
-        d.show();
+        Ui.showDialog(a, d);
     }
 }
